@@ -607,8 +607,8 @@ function render() {
           </div>
 
           <div style="display:flex; gap:8px; margin-top:8px;">
-            <button data-action="giris-modu" data-modu="toplam" style="flex:1; border-radius:8px; padding:6px; font-size:10.5px; font-weight:700; cursor:pointer; background:${S.girisModu==="toplam"?"rgba(31,122,92,0.1)":"var(--bg)"}; color:${S.girisModu==="toplam"?"var(--green)":"var(--muted)"}; border:1px solid ${S.girisModu==="toplam"?"rgba(31,122,92,0.35)":"transparent"};">Toplam fiyatı biliyorum</button>
-            <button data-action="giris-modu" data-modu="birimFiyati" style="flex:1; border-radius:8px; padding:6px; font-size:10.5px; font-weight:700; cursor:pointer; background:${S.girisModu==="birimFiyati"?"rgba(31,122,92,0.1)":"var(--bg)"}; color:${S.girisModu==="birimFiyati"?"var(--green)":"var(--muted)"}; border:1px solid ${S.girisModu==="birimFiyati"?"rgba(31,122,92,0.35)":"transparent"};">${S.birim==="gram"?"Kg fiyatını biliyorum":"Adet fiyatını biliyorum"}</button>
+            <button data-action="giris-modu" data-modu="toplam" style="flex:1; border-radius:8px; padding:6px; font-size:10.5px; font-weight:700; cursor:pointer; background:${S.girisModu==="toplam"?"rgba(31,122,92,0.1)":"var(--bg)"}; color:${S.girisModu==="toplam"?"var(--green)":"var(--muted)"}; border:1px solid ${S.girisModu==="toplam"?"rgba(31,122,92,0.35)":"transparent"};">${S.birim==="adet"?"Hepsine ödediğim toplamı biliyorum":"Toplam fiyatı biliyorum"}</button>
+            <button data-action="giris-modu" data-modu="birimFiyati" style="flex:1; border-radius:8px; padding:6px; font-size:10.5px; font-weight:700; cursor:pointer; background:${S.girisModu==="birimFiyati"?"rgba(31,122,92,0.1)":"var(--bg)"}; color:${S.girisModu==="birimFiyati"?"var(--green)":"var(--muted)"}; border:1px solid ${S.girisModu==="birimFiyati"?"rgba(31,122,92,0.35)":"transparent"};">${S.birim==="gram"?"Kg fiyatını biliyorum":"Bir paketin fiyatını biliyorum"}</button>
           </div>
 
           <div class="row2">
@@ -617,10 +617,10 @@ function render() {
                 <label>KİLOGRAM FİYATI (₺/kg)</label>
                 <input type="text" inputmode="decimal" id="kg-fiyat-input" placeholder="0,00" value="${esc(S.kgFiyati||"")}" />
               ` : S.birim==="adet" && S.girisModu==="toplam" ? `
-                <label>TOPLAM FİYAT (₺)</label>
-                <input type="text" inputmode="decimal" id="fiyat-input" placeholder="hepsi için ödediğin toplam" />
+                <label>${S.birim==="adet"?"HEPSİNE ÖDEDİĞİN (₺)":"TOPLAM FİYAT (₺)"}</label>
+                <input type="text" inputmode="decimal" id="fiyat-input" placeholder="${S.birim==="adet"?"fişteki satır tutarı":"hepsi için ödediğin toplam"}" />
               ` : `
-                <label>${S.birim==="adet"?"ADET FİYATI (₺)":"FİYAT (₺)"}</label>
+                <label>${S.birim==="adet"?"BİR PAKETİN FİYATI (₺)":"FİYAT (₺)"}</label>
                 <input type="text" inputmode="decimal" id="fiyat-input" placeholder="0,00" />
               `}
             </div>
@@ -929,8 +929,8 @@ function renderPreview() {
         <span style="color:${fiyat>0?"var(--green)":"var(--muted)"}">${fiyat>0?`₺${paraFmt(fiyat)}`:"—"}</span>
       </div>` : adetToplamModuAktif ? `
       <div class="preview-row">
-        <span style="color:var(--green);">Hesaplanan adet fiyatı</span>
-        <span style="color:${fiyat>0?"var(--green)":"var(--muted)"}">${fiyat>0?`₺${paraFmt(fiyat)} / adet`:"—"}</span>
+        <span style="color:var(--green);">Hesaplanan paket fiyatı${S.kacTane>1 && fiyat>0 ? `<span style="display:block; font-size:9.5px; font-weight:500; color:var(--muted);">₺${paraFmt(fiyat*S.kacTane)}, ${S.kacTane} pakete bölündü</span>` : ""}</span>
+        <span style="color:${fiyat>0?"var(--green)":"var(--muted)"}">${fiyat>0?`₺${paraFmt(fiyat)} / paket`:"—"}</span>
       </div>` : "";
   }
   document.getElementById("submit-btn").disabled = !gecerli;
@@ -1504,8 +1504,8 @@ function arsivDraftOnizlemeHTML(d) {
       <span style="color:${fiyat>0?"var(--green)":"var(--muted)"}">${fiyat>0?`₺${paraFmt(fiyat)}`:"—"}</span>
     </div>` : adetToplamModu ? `
     <div class="preview-row" style="margin-bottom:6px;">
-      <span>Hesaplanan adet fiyatı</span>
-      <span style="color:${fiyat>0?"var(--green)":"var(--muted)"}">${fiyat>0?`₺${paraFmt(fiyat)} / adet`:"—"}</span>
+      <span>Hesaplanan paket fiyatı${kacTane>1 && fiyat>0 ? `<span style="display:block; font-size:9px; font-weight:500; color:var(--muted);">₺${paraFmt(fiyat*kacTane)}, ${kacTane} pakete bölündü</span>` : ""}</span>
+      <span style="color:${fiyat>0?"var(--green)":"var(--muted)"}">${fiyat>0?`₺${paraFmt(fiyat)} / paket`:"—"}</span>
     </div>` : "";
   return `
     ${hesapSatiri}
@@ -1535,15 +1535,15 @@ function renderArsivDraftKutusu(d) {
         `).join("")}
       </div>
       <div style="display:flex; gap:5px; margin-top:5px;">
-        <button data-action="arsiv-draft-giris-modu" data-modu="toplam" style="flex:1; padding:4px; border-radius:8px; border:none; cursor:pointer; font-size:9px; font-weight:700; background:${girisModu==="toplam"?'rgba(31,122,92,0.12)':'#fff'}; color:${girisModu==="toplam"?'var(--green)':'var(--muted)'};">Toplam fiyatı biliyorum</button>
-        <button data-action="arsiv-draft-giris-modu" data-modu="birimFiyati" style="flex:1; padding:4px; border-radius:8px; border:none; cursor:pointer; font-size:9px; font-weight:700; background:${girisModu==="birimFiyati"?'rgba(31,122,92,0.12)':'#fff'}; color:${girisModu==="birimFiyati"?'var(--green)':'var(--muted)'};">${d.birim==="gram"?"Kg fiyatını biliyorum":"Adet fiyatını biliyorum"}</button>
+        <button data-action="arsiv-draft-giris-modu" data-modu="toplam" style="flex:1; padding:4px; border-radius:8px; border:none; cursor:pointer; font-size:9px; font-weight:700; background:${girisModu==="toplam"?'rgba(31,122,92,0.12)':'#fff'}; color:${girisModu==="toplam"?'var(--green)':'var(--muted)'};">${d.birim==="adet"?"Hepsine ödediğim toplamı biliyorum":"Toplam fiyatı biliyorum"}</button>
+        <button data-action="arsiv-draft-giris-modu" data-modu="birimFiyati" style="flex:1; padding:4px; border-radius:8px; border:none; cursor:pointer; font-size:9px; font-weight:700; background:${girisModu==="birimFiyati"?'rgba(31,122,92,0.12)':'#fff'}; color:${girisModu==="birimFiyati"?'var(--green)':'var(--muted)'};">${d.birim==="gram"?"Kg fiyatını biliyorum":"Bir paketin fiyatını biliyorum"}</button>
       </div>
       <div class="arsiv-edit-grid">
         <div class="arsiv-edit-alan">
           ${kgModu
             ? `<label for="arsiv-draft-kgfiyat">KG FİYATI (₺/kg)</label>
                <input type="text" id="arsiv-draft-kgfiyat" value="${esc(d.kgFiyati||"")}" placeholder="0,00" inputmode="decimal" />`
-            : `<label for="arsiv-draft-fiyat">${adetToplamModu ? "TOPLAM FİYAT (₺)" : d.birim==="adet" ? "ADET FİYATI (₺)" : "FİYAT (₺)"}</label>
+            : `<label for="arsiv-draft-fiyat">${adetToplamModu ? "HEPSİNE ÖDEDİĞİN (₺)" : d.birim==="adet" ? "BİR PAKETİN FİYATI (₺)" : "FİYAT (₺)"}</label>
                <input type="text" id="arsiv-draft-fiyat" value="${esc(d.fiyat)}" placeholder="0,00" inputmode="decimal" />`}
         </div>
         <div class="arsiv-edit-alan">

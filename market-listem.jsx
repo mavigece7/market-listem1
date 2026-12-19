@@ -1,0 +1,2937 @@
+import React, { useState, useMemo, useEffect, useRef } from "react";
+import { ShoppingBasket, Plus, Minus, Trash2, Carrot, Pencil, X, Check, User, ArrowDownAZ, ChevronUp, ChevronDown, Search, History, TrendingUp, TrendingDown, Minus as MinusFlat, Save, ChevronRight, Camera, AlertTriangle, Layers, ArrowUp } from "lucide-react";
+
+const YONTEM_SECENEKLERI = [
+  { yontem: "gunluk_toplam", ad: "Gün İçi Toplama Dayalı", aciklama: "Aynı gündeki alışverişler toplanır, o günün toplamı eşiği kaç kez geçtiyse o kadar kez ödül verir" },
+  { yontem: "her_cekim", ad: "Her Çekime Dayalı", aciklama: "Her alışveriş kendi başına ayrı değerlendirilir, eşiği geçen her alışveriş ayrı ödül verir" },
+  { yontem: "gunde_ilk", ad: "Günde Bir Kez (İlk Alışverişte)", aciklama: "Sadece günün ilk alışverişi eşiği geçiyorsa, günde tek seferlik sabit ödül verir" },
+];
+
+const VARSAYILAN_KURAL_TIPLERI = [
+  { id: "gunluk_toplam", ad: "Gün İçinde Toplam", yontem: "gunluk_toplam" },
+  { id: "her_cekim", ad: "Her Çekimde", yontem: "her_cekim" },
+  { id: "gunde_ilk", ad: "Günde Bir (İlk Alışveriş)", yontem: "gunde_ilk" },
+];
+
+/* ================= YARDIMCI FONKSİYONLAR ================= */
+// Türkiye saatine göre gün anahtarı (UTC kaymasını önler): "2026-10-18"
+const yerelGunAnahtari = (t) => {
+  const d = new Date(t);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+// Kaç tane alanını okur: 0 geçerli bir değerdir ("almadım"), boş/geçersizse 1 kabul edilir.
+const kacTaneOku = (deger) => {
+  const n = parseInt(String(deger ?? "").trim(), 10);
+  return Number.isFinite(n) && n >= 0 ? n : 1;
+};
+// Ürün hangi giriş şekliyle kaydedildiyse düzenlemede de o şekilde açılır. Eski kayıtlarda bilgi yoksa "toplam".
+const doldurmaModu = (u) => (u && (u.girisModu === "birimFiyati" || u.girisModu === "toplam")) ? u.girisModu : "toplam";
+// Forma yazılacak sayı metni (kayan nokta kırıntılarını temizler, virgülle yazar).
+const sayiMetni = (n, ondalik = 4) => {
+  const x = Number(n);
+  if (!Number.isFinite(x)) return "";
+  return String(parseFloat(x.toFixed(ondalik))).replace(".", ",");
+};
+// Kayıtlı ürünü forma dökerken fiyat kutularına ne yazılacağını, kaydedildiği giriş şekline göre hesaplar.
+const kayittanFiyatAlanlari = (u, kacTane) => {
+  const girisModu = doldurmaModu(u);
+  const fiyat = Number(u.fiyat) || 0;
+  const k = Number.isFinite(Number(kacTane)) ? Number(kacTane) : (Number(u.kacTane) || 1);
+  if (u.birim === "adet" && girisModu === "toplam") {
+    return { girisModu, fiyatMetni: sayiMetni(fiyat * Math.max(k, 1), 2), kgFiyatMetni: "" };
+  }
+  if (u.birim === "gram" && girisModu === "birimFiyati") {
+    const kg = Number(u.birimFiyati) || (Number(u.miktar) > 0 ? (fiyat / Number(u.miktar)) * 1000 : 0);
+    return { girisModu, fiyatMetni: sayiMetni(fiyat), kgFiyatMetni: sayiMetni(kg, 2) };
+  }
+  return { girisModu, fiyatMetni: sayiMetni(fiyat), kgFiyatMetni: "" };
+};
+const tarihAdi = (d) => d.toLocaleDateString("tr-TR", { day: "2-digit", month: "long", year: "numeric" });
+// "2026-10-11" biçimindeki takvim değerini yerel saatle Date'e çevirir.
+const takvimdenTarih = (deger) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(deger || "");
+  if (!m) return null;
+  const d = new Date(+m[1], +m[2] - 1, +m[3]);
+  return isNaN(d) ? null : d;
+};
+// Kaydet panelindeki tarih + market adından alışveriş adını oluşturur: "11 Ekim 2026 · A101"
+const kayitIsmiOlustur = (tarihDegeri, market) => {
+  const d = takvimdenTarih(tarihDegeri) || new Date();
+  const m = (market || "").trim();
+  return m ? `${tarihAdi(d)} · ${m}` : tarihAdi(d);
+};
+
+/* ---- Kayıtlı veriyi onar: eksik/bozuk alanlar uygulamayı çökertmesin ---- */
+const sayi = (x, varsayilan = 0) => { const n = Number(x); return Number.isFinite(n) ? n : varsayilan; };
+const urunOnar = (u, i) => {
+  if (!u || typeof u !== "object") return null;
+  const birim = u.birim === "adet" ? "adet" : "gram";
+  const fiyat = sayi(u.fiyat), miktar = sayi(u.miktar), kacTane = Math.max(0, Math.round(sayi(u.kacTane, 1)));
+  const bf = (fiyat > 0 && miktar > 0) ? (birim === "gram" ? (fiyat / miktar) * 1000 : fiyat / miktar) : 0;
+  return {
+    ...u,
+    id: sayi(u.id, Date.now() + i),
+    ad: (typeof u.ad === "string" && u.ad.trim()) ? u.ad : "Ürün",
+    birim, fiyat, miktar, kacTane,
+    birimFiyati: sayi(u.birimFiyati, bf) || bf,
+    satirToplami: sayi(u.satirToplami, fiyat * kacTane),
+    baskasiAdet: Math.min(Math.max(0, sayi(u.baskasiAdet)), kacTane),
+    kimIcin: typeof u.kimIcin === "string" ? u.kimIcin : "",
+    marketAdi: typeof u.marketAdi === "string" ? u.marketAdi : "",
+  };
+};
+const urunListesiOnar = (liste) => (Array.isArray(liste) ? liste : []).map(urunOnar).filter(Boolean);
+const arsivOnar = (liste) => (Array.isArray(liste) ? liste : []).filter((a) => a && typeof a === "object").map((a, i) => {
+  const t = new Date(a.tarih);
+  return {
+    ...a,
+    id: sayi(a.id, Date.now() + i),
+    isim: (typeof a.isim === "string" && a.isim.trim()) ? a.isim : "Alışveriş",
+    tarih: isNaN(t) ? new Date().toISOString() : t.toISOString(),
+    urunler: urunListesiOnar(a.urunler),
+    kategori: (typeof a.kategori === "string" && a.kategori) ? a.kategori : "Market",
+  };
+});
+const gecmisOnar = (liste) => (Array.isArray(liste) ? liste : []).filter((n) => typeof n === "string" && n.trim());
+const kampanyaOnar = (liste) => (Array.isArray(liste) ? liste : []).filter((k) => k && typeof k === "object" && sayi(k.esik) > 0).map((k, i) => ({
+  ...k,
+  id: sayi(k.id, Date.now() + i),
+  banka: typeof k.banka === "string" ? k.banka : "Kart",
+  kanal: typeof k.kanal === "string" ? k.kanal : "NFC",
+  kategori: (typeof k.kategori === "string" && k.kategori) ? k.kategori : "Tümü",
+  esik: sayi(k.esik), puan: sayi(k.puan),
+  tavan: sayi(k.tavan) > 0 ? sayi(k.tavan) : null,
+}));
+const kuralTipiOnar = (liste) => {
+  const temiz = (Array.isArray(liste) ? liste : []).filter((kt) => kt && typeof kt === "object" && kt.id && typeof kt.ad === "string");
+  return temiz.length > 0 ? temiz : null;
+};
+
+/* ---- Beklenmedik bir hata olursa boş ekran yerine sebebini göster ---- */
+class HataSiniri extends React.Component {
+  constructor(props) { super(props); this.state = { hata: null }; }
+  static getDerivedStateFromError(hata) { return { hata }; }
+  componentDidCatch(hata) { console.error(hata); }
+  render() {
+    if (!this.state.hata) return this.props.children;
+    const mesaj = (this.state.hata && (this.state.hata.stack || this.state.hata.message)) || String(this.state.hata);
+    return (
+      <div style={{ maxWidth: 420, margin: "0 auto", padding: "32px 20px", fontFamily: "system-ui, sans-serif", color: "#16241C", background: "#F2F4F1", minHeight: "100vh" }}>
+        <h1 style={{ fontSize: 17, fontWeight: 700 }}>Market Listem açılırken bir hata oluştu</h1>
+        <p style={{ fontSize: 12, color: "#7C8A82" }}>Verilerin silinmedi. Aşağıdaki hata metnini kopyalayıp gönderirsen sorunu bulabiliriz.</p>
+        <textarea readOnly value={mesaj} style={{ width: "100%", height: 140, fontSize: 10, fontFamily: "monospace", border: "none", borderRadius: 10, padding: 8, background: "#fff", boxSizing: "border-box" }} />
+        <button onClick={() => this.setState({ hata: null })} style={{ width: "100%", marginTop: 10, padding: 12, border: "none", borderRadius: 12, background: "#16241C", color: "#fff", fontWeight: 700 }}>↻ Tekrar dene</button>
+      </div>
+    );
+  }
+}
+
+export default function MarketListem() {
+  return (
+    <HataSiniri>
+      <MarketListemUygulama />
+    </HataSiniri>
+  );
+}
+
+function MarketListemUygulama() {
+  const [ad, setAd] = useState("");
+  const [marketAdi, setMarketAdi] = useState("");
+  const [birim, setBirim] = useState("gram");
+  const [fiyat, setFiyat] = useState("");
+  const [miktar, setMiktar] = useState("");
+  const [girisModu, setGirisModu] = useState("toplam"); // "toplam" | "birimFiyati" (gram: kg fiyatı, adet: adet fiyatı)
+  const [kgFiyati, setKgFiyati] = useState("");
+  const [kacTane, setKacTane] = useState(1);
+  const [urunler, setUrunler] = useState([]);
+  const [editingId, setEditingId] = useState(null);
+  const [yuklendi, setYuklendi] = useState(false);
+  const [urunGecmisi, setUrunGecmisi] = useState([]);
+  const [oneriGoster, setOneriGoster] = useState(false);
+  const [arama, setArama] = useState("");
+  const sonSenkronUrunGecmisi = useRef("[]");
+  const [tanilama, setTanilama] = useState("Başlatılıyor...");
+  const [tanilamaAcik, setTanilamaAcik] = useState(false);
+  const [yedekAcik, setYedekAcik] = useState(false);
+  const [iceAktarMetni, setIceAktarMetni] = useState("");
+  const [yedekMesaj, setYedekMesaj] = useState("");
+  const [baskaListesiAcik, setBaskaListesiAcik] = useState(false);
+  const [gecmisAlisverisler, setGecmisAlisverisler] = useState([]);
+  const sonSenkronGecmisAlisverisler = useRef("[]");
+  const [mod, setMod] = useState("liste");
+
+  /* ---- Onay penceresi (Claude içinde tarayıcının confirm() kutusu çalışmadığı için uygulamanın kendi penceresi) ---- */
+  const [onay, setOnay] = useState(null); // { baslik, mesaj, evet, hayir, onEvet }
+  const onayIste = (o) => setOnay(o);
+  const onayKapat = (evetMi) => {
+    const o = onay;
+    setOnay(null);
+    if (evetMi && o && o.onEvet) o.onEvet();
+  };
+  useEffect(() => {
+    if (!onay) return;
+    const tus = (e) => { if (e.key === "Escape") setOnay(null); };
+    document.addEventListener("keydown", tus);
+    return () => document.removeEventListener("keydown", tus);
+  }, [onay]);
+  const urunAdiGoster = (ad) => <b style={{ color: "#16241C" }}>“{ad && ad !== "Ürün" ? ad : "Bu ürün"}”</b>;
+
+  /* ---- Yukarı çık butonu ----
+     Uygulama Claude içinde bir çerçevede çalıştığı için sayfayı kaydıran öğe her zaman "window" olmayabilir.
+     Bu yüzden kaydırma olaylarını yakalama (capture) aşamasında dinleyip gerçekten kaydırılan öğeyi buluyoruz. */
+  const kokRef = useRef(null);
+  const altBarRef = useRef(null);
+  const kaydiriciRef = useRef(null);
+  const [yukariGoster, setYukariGoster] = useState(false);
+  const [altBarYuksekligi, setAltBarYuksekligi] = useState(0);
+  const sayfaKaydiriciMi = (h) => !h || h === document || h === document.documentElement || h === document.body;
+  const kaydirmaKonumu = (h) => sayfaKaydiriciMi(h)
+    ? (window.scrollY || document.documentElement.scrollTop || document.body.scrollTop || 0)
+    : (h.scrollTop || 0);
+  useEffect(() => {
+    const dinle = (e) => {
+      const h = e.target;
+      // Sadece sayfanın kendisini kaydıran öğeyi dikkate al; içteki küçük kaydırmalı kutular (öneri listesi vb.) sayılmaz.
+      if (!sayfaKaydiriciMi(h) && !(h instanceof Element && kokRef.current && h.contains(kokRef.current))) return;
+      kaydiriciRef.current = h;
+      setYukariGoster(kaydirmaKonumu(h) > 300);
+    };
+    document.addEventListener("scroll", dinle, { capture: true, passive: true });
+    window.addEventListener("scroll", dinle, { passive: true });
+    return () => {
+      document.removeEventListener("scroll", dinle, { capture: true });
+      window.removeEventListener("scroll", dinle);
+    };
+  }, []);
+  useEffect(() => { setYukariGoster(kaydirmaKonumu(kaydiriciRef.current) > 300); }, [mod]);
+  // Alttaki toplam çubuğu görünüyorsa buton onun üstünde dursun: çubuğun yüksekliğini ölç.
+  const altBarVar = mod === "liste" && urunler.length > 0;
+  useEffect(() => {
+    const el = altBarRef.current;
+    if (!altBarVar || !el) { setAltBarYuksekligi(0); return; }
+    const olc = () => setAltBarYuksekligi(el.offsetHeight || 0);
+    olc();
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(olc) : null;
+    ro?.observe(el);
+    return () => ro?.disconnect();
+  }, [altBarVar]);
+  const yukariCik = () => {
+    const h = kaydiriciRef.current;
+    try {
+      if (sayfaKaydiriciMi(h)) {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        document.documentElement.scrollTo?.({ top: 0, behavior: "smooth" });
+        document.body.scrollTo?.({ top: 0, behavior: "smooth" });
+      } else {
+        h.scrollTo({ top: 0, behavior: "smooth" });
+      }
+    } catch (e) {
+      if (sayfaKaydiriciMi(h)) window.scrollTo(0, 0); else h.scrollTop = 0;
+    }
+  };
+  const [kaydetPaneliAcik, setKaydetPaneliAcik] = useState(false);
+  const [kaydetTarih, setKaydetTarih] = useState("");   // takvimden seçilen tarih (YYYY-MM-DD)
+  const [kaydetMarket, setKaydetMarket] = useState(""); // alışveriş adının devamına eklenecek market/mağaza adı
+  const [aktifKategori, setAktifKategori] = useState("Market");
+  const [acikAlisveris, setAcikAlisveris] = useState(null);
+  const [acikKarsilastirma, setAcikKarsilastirma] = useState(null);
+  const [arsivSiralamaTuru, setArsivSiralamaTuru] = useState("tarih"); // "tarih" | "az"
+  const [icerikSiralamaAZ, setIcerikSiralamaAZ] = useState({});
+  // Kaydetme altyapısı (bkz. "KAYDETME" bölümü)
+  const sonKaydedilen = useRef({});        // anahtar -> en son sunucuya yazılan / sunucudan okunan JSON
+  const kayitKuyrugu = useRef({});         // anahtar -> { bekleyen, calisiyor, zamanlayici }
+  const okunamayanlar = useRef(new Set()); // okunamayan anahtarlar: üzerine yazılmasın diye kaydedilmez
+  const [okumaSorunu, setOkumaSorunu] = useState([]);
+  const [kayitSorunu, setKayitSorunu] = useState(false);
+  const [arsivIsimDuzenle, setArsivIsimDuzenle] = useState(null);
+  const [arsivDraft, setArsivDraft] = useState(null);
+  const [taramaAcik, setTaramaAcik] = useState(false);
+  const [taramaHata, setTaramaHata] = useState("");
+  const [taramaSonuclari, setTaramaSonuclari] = useState([]);
+  const [kartKampanyalari, setKartKampanyalari] = useState([]);
+  const sonSenkronKampanyalar = useRef("[]");
+  const [kkBanka, setKkBanka] = useState("");
+  const [kkKanal, setKkKanal] = useState("NFC");
+  const [kkKategori, setKkKategori] = useState("Tümü");
+  const [kkEsik, setKkEsik] = useState("");
+  const [kkPuan, setKkPuan] = useState("");
+  const [kkTavan, setKkTavan] = useState("");
+  const [kkDuzenleId, setKkDuzenleId] = useState(null);
+  const [kkHesapTutari, setKkHesapTutari] = useState("");
+  const [kkKural, setKkKural] = useState("her_cekim"); // "gunluk_toplam" | "her_cekim" | "gunde_ilk"
+  const [kuralTipleri, setKuralTipleri] = useState(VARSAYILAN_KURAL_TIPLERI);
+  const sonSenkronKuralTipleri = useRef(JSON.stringify(VARSAYILAN_KURAL_TIPLERI));
+  const [ktAcik, setKtAcik] = useState(false);
+  const [ktAd, setKtAd] = useState("");
+  const [ktYontem, setKtYontem] = useState("her_cekim");
+  const [ktDuzenleId, setKtDuzenleId] = useState(null);
+
+  /* ================= YÜKLEME ================= */
+  // Teşhis kaydı: sadece son 80 satır tutulur (sınırsız büyüyüp ekranı yavaşlatmasın).
+  const tanilamaEkle = (satir) => setTanilama((p) => {
+    const satirlar = `${p}\n[${new Date().toLocaleTimeString("tr-TR")}] ${satir}`.split("\n");
+    return satirlar.slice(-80).join("\n");
+  });
+  const DEPO_ANAHTARLARI = ["market-urunler", "market-urun-gecmisi", "market-gecmis-alisverisler", "market-kart-kampanyalari", "market-kural-tipleri"];
+  const zamanAsimi = (soz, ms) => Promise.race([soz, new Promise((_, red) => setTimeout(() => red(new Error(`zaman aşımı (${ms / 1000} sn)`)), ms))]);
+  const gecikme = (ms) => new Promise((r) => setTimeout(r, ms));
+  const hataMetni = (e) => (e && (e.message || String(e))) || "bilinmeyen hata";
+
+  // Kayıtlı verileri okur. ESKİDEN: 5 anahtar sırayla okunuyor, olmayan anahtarlar için bile 2 kez
+  // beklenip tekrar deneniyordu (mobilde açılışın saniyelerce sürmesinin sebebi). ŞİMDİ: önce hangi
+  // anahtarların var olduğu tek istekle öğreniliyor, sonra hepsi AYNI ANDA okunuyor.
+  const verileriYukle = async (anahtarlar = DEPO_ANAHTARLARI) => {
+    const t0 = Date.now();
+    if (typeof window === "undefined" || !window.storage) {
+      tanilamaEkle("window.storage yok — veriler bu ortamda saklanamıyor");
+      setYuklendi(true);
+      return;
+    }
+    // Anahtar listesi, okumalarla AYNI ANDA istenir ve sadece bir okuma hata verdiğinde kullanılır:
+    // "hata verdi ama listede yok" → gerçekten kayıt yok, boşuna tekrar denemeye gerek yok.
+    // (Liste ne derse desin her anahtar mutlaka okunmaya çalışılır; böylece liste eksik gelse bile veri kaybolmaz.)
+    const listeSozu = (typeof window.storage.list === "function"
+      ? zamanAsimi(Promise.resolve().then(() => window.storage.list("market-", false)), 10000)
+      : Promise.resolve(null))
+      .then((l) => (l && Array.isArray(l.keys) ? new Set(l.keys.map((k) => (typeof k === "string" ? k : k && k.key))) : null))
+      .catch((e) => { tanilamaEkle(`anahtar listesi alınamadı: ${hataMetni(e)}`); return null; });
+    const oku = async (anahtar) => {
+      let sonHata = "";
+      for (let deneme = 0; deneme < 3; deneme++) {
+        try {
+          const r = await zamanAsimi(Promise.resolve().then(() => window.storage.get(anahtar, false)), 10000);
+          return r && r.value ? { anahtar, durum: "var", deger: r.value } : { anahtar, durum: "yok" };
+        } catch (e) {
+          sonHata = hataMetni(e);
+          if (/not.?found|bulunamad|does not exist|no such|missing/i.test(sonHata)) return { anahtar, durum: "yok" };
+          const mevcut = await listeSozu;
+          if (mevcut && !mevcut.has(anahtar)) return { anahtar, durum: "yok" };
+          if (deneme < 2) await gecikme(400 * (deneme + 1));
+        }
+      }
+      const mevcut = await listeSozu;
+      return { anahtar, durum: mevcut ? "hata" : "belirsiz", hata: sonHata };
+    };
+    const sonuclar = await Promise.all(anahtarlar.map(oku));
+    // Yükleme bitmeden kullanıcı bir şey eklediyse kaybolmasın: kayıtlı veriyle birleştir.
+    const birlestir = (onceki, yuklenen) => {
+      if (!onceki.length) return yuklenen;
+      const idler = new Set(onceki.map((x) => x.id));
+      return [...onceki, ...yuklenen.filter((x) => !idler.has(x.id))];
+    };
+    const ayarla = {
+      "market-urunler": (v) => { const x = urunListesiOnar(v); setUrunler((p) => birlestir(p, x)); return x; },
+      "market-urun-gecmisi": (v) => {
+        const x = gecmisOnar(v);
+        setUrunGecmisi((p) => {
+          if (!p.length) return x;
+          const kucuk = new Set(p.map((n) => n.toLocaleLowerCase("tr")));
+          return [...p, ...x.filter((n) => !kucuk.has(n.toLocaleLowerCase("tr")))].slice(0, 200);
+        });
+        return x;
+      },
+      "market-gecmis-alisverisler": (v) => { const x = arsivOnar(v); setGecmisAlisverisler((p) => birlestir(p, x)); return x; },
+      "market-kart-kampanyalari": (v) => { const x = kampanyaOnar(v); setKartKampanyalari((p) => birlestir(p, x)); return x; },
+      "market-kural-tipleri": (v) => { const x = kuralTipiOnar(v); if (x) setKuralTipleri(x); return x; },
+    };
+    const sorunlu = [];
+    sonuclar.forEach((r) => {
+      if (r.durum === "var") {
+        try {
+          const x = ayarla[r.anahtar](JSON.parse(r.deger));
+          sonKaydedilen.current[r.anahtar] = x ? JSON.stringify(x) : r.deger;
+          okunamayanlar.current.delete(r.anahtar);
+          tanilamaEkle(`${r.anahtar}: ${Array.isArray(x) ? x.length + " kayıt" : "okundu"}`);
+        } catch (e) {
+          // Bozuk JSON: üzerine yazmayalım, kullanıcı yedekten dönebilsin
+          okunamayanlar.current.add(r.anahtar); sorunlu.push(r.anahtar);
+          tanilamaEkle(`${r.anahtar}: JSON okunamadı (${hataMetni(e)}) — bu kısım korunuyor, kaydedilmeyecek`);
+        }
+      } else if (r.durum === "yok") {
+        okunamayanlar.current.delete(r.anahtar);
+        // Gerçekten kayıt yok: ilk değişiklik (yükleme sırasında eklenenler dahil) normal şekilde kaydedilir
+        sonKaydedilen.current[r.anahtar] = "";
+        tanilamaEkle(`${r.anahtar}: kayıt yok`);
+      } else if (r.durum === "hata") {
+        // Kayıt VAR ama okunamadı: boş listeyle üzerine yazıp veriyi silmemek için bu anahtar kaydedilmez
+        okunamayanlar.current.add(r.anahtar); sorunlu.push(r.anahtar);
+        tanilamaEkle(`${r.anahtar}: OKUNAMADI (${r.hata}) — üzerine yazılmasın diye kaydetme durduruldu`);
+      } else {
+        // Var mı yok mu bilinmiyor: ilk durumu temel kabul et (eski "ilk kaydetmeyi atla" davranışı)
+        delete sonKaydedilen.current[r.anahtar];
+        tanilamaEkle(`${r.anahtar}: okunamadı (${r.hata}), kayıt olmadığı varsayıldı`);
+      }
+    });
+    setOkumaSorunu([...okunamayanlar.current]);
+    tanilamaEkle(`yükleme bitti: ${((Date.now() - t0) / 1000).toFixed(1)} sn${sorunlu.length ? `, sorunlu: ${sorunlu.join(", ")}` : ""}`);
+    setYuklendi(true);
+  };
+
+  useEffect(() => {
+    setTanilama(`[${new Date().toLocaleTimeString("tr-TR")}] window.storage var mı: ${typeof window !== "undefined" && !!window.storage}`);
+    verileriYukle();
+  }, []);
+
+  /* ================= KAYDETME ================= */
+  // Sunucu tarafında ara sıra geçici hata olabiliyor ("Internal server error").
+  // Bu yüzden kaydetme işlemini birkaç kez tekrar deniyoruz, hemen pes etmiyoruz.
+  const guvenliKaydet = async (anahtar, deger, deneme = 0) => {
+    try {
+      return await zamanAsimi(Promise.resolve().then(() => window.storage.set(anahtar, deger, false)), 15000);
+    } catch (e) {
+      if (deneme < 3) {
+        await gecikme(500 * (deneme + 1));
+        return guvenliKaydet(anahtar, deger, deneme + 1);
+      }
+      throw e;
+    }
+  };
+  const kuyruk = (anahtar) => {
+    if (!kayitKuyrugu.current[anahtar]) kayitKuyrugu.current[anahtar] = { bekleyen: null, calisiyor: false, zamanlayici: null };
+    return kayitKuyrugu.current[anahtar];
+  };
+
+  // Bir anahtar için aynı anda tek yazma yapılır; yazma sürerken gelen değişikliklerden sadece EN SONUNCUSU
+  // sırada bekler. (Eskiden her harf/dokunuş ayrı bir kayıt isteği başlatıyordu: mobilde istek sınırına
+  // takılıyor, tekrar denenen eski bir kayıt yenisinin üzerine yazıp veriyi geri alabiliyordu.)
+  const kuyruguCalistir = async (anahtar) => {
+    const k = kuyruk(anahtar);
+    if (k.calisiyor || k.bekleyen === null) return;
+    clearTimeout(k.zamanlayici);
+    k.calisiyor = true;
+    const json = k.bekleyen;
+    k.bekleyen = null;
+    let hataVar = false;
+    try {
+      const sonuc = await guvenliKaydet(anahtar, json);
+      sonKaydedilen.current[anahtar] = json;
+      setKayitSorunu(false);
+      tanilamaEkle(`kaydedildi: ${anahtar} (${(json.length / 1024).toFixed(1)} KB), sonuç: ${sonuc ? "başarılı" : "null döndü"}`);
+    } catch (e) {
+      hataVar = true;
+      if (k.bekleyen === null) k.bekleyen = json; // daha yeni bir değişiklik yoksa bunu tekrar dene
+      setKayitSorunu(true);
+      tanilamaEkle(`KAYDETME HATASI: ${anahtar}: ${hataMetni(e)} — 8 sn sonra tekrar denenecek`);
+    } finally {
+      k.calisiyor = false;
+      if (k.bekleyen !== null) {
+        if (hataVar) k.zamanlayici = setTimeout(() => kuyruguCalistir(anahtar), 8000);
+        else kuyruguCalistir(anahtar);
+      }
+    }
+  };
+
+  const kaydetPlanla = (anahtar, deger) => {
+    if (!yuklendi || okunamayanlar.current.has(anahtar)) return;
+    const json = JSON.stringify(deger);
+    // İlk durum (yüklemeden hemen sonra) temel kabul edilir; sunucudaki veri boş bir listeyle ezilmez.
+    if (!(anahtar in sonKaydedilen.current)) { sonKaydedilen.current[anahtar] = json; return; }
+    // Hiç kaydı olmayan bir anahtarın boş/varsayılan hali boşuna sunucuya yazılmasın
+    if (sonKaydedilen.current[anahtar] === "" && (json === "[]" || json === JSON.stringify(VARSAYILAN_KURAL_TIPLERI))) {
+      sonKaydedilen.current[anahtar] = json; return;
+    }
+    const k = kuyruk(anahtar);
+    if (json === sonKaydedilen.current[anahtar] && k.bekleyen === null) return; // değişiklik yok
+    k.bekleyen = json;
+    clearTimeout(k.zamanlayici);
+    k.zamanlayici = setTimeout(() => kuyruguCalistir(anahtar), 600); // yazmayı bitirmeni bekle
+  };
+
+  // Uygulama arka plana alınırken / kapatılırken bekleyen kayıtları hemen gönder
+  useEffect(() => {
+    const hemenKaydet = () => {
+      if (document.visibilityState !== "hidden") return;
+      Object.keys(kayitKuyrugu.current).forEach((a) => kuyruguCalistir(a));
+    };
+    document.addEventListener("visibilitychange", hemenKaydet);
+    window.addEventListener("pagehide", hemenKaydet);
+    return () => {
+      document.removeEventListener("visibilitychange", hemenKaydet);
+      window.removeEventListener("pagehide", hemenKaydet);
+    };
+  }, []);
+
+  useEffect(() => { kaydetPlanla("market-urunler", urunler); }, [urunler, yuklendi]);
+  useEffect(() => { kaydetPlanla("market-urun-gecmisi", urunGecmisi); }, [urunGecmisi, yuklendi]);
+  useEffect(() => { kaydetPlanla("market-gecmis-alisverisler", gecmisAlisverisler); }, [gecmisAlisverisler, yuklendi]);
+  useEffect(() => { kaydetPlanla("market-kart-kampanyalari", kartKampanyalari); }, [kartKampanyalari, yuklendi]);
+  useEffect(() => { kaydetPlanla("market-kural-tipleri", kuralTipleri); }, [kuralTipleri, yuklendi]);
+
+  const miktarNum = parseFloat(miktar.replace(",", "."));
+  const kgFiyatiNum = parseFloat((kgFiyati || "").replace(",", "."));
+  const girilenFiyatNum = parseFloat(fiyat.replace(",", "."));
+  const kgModuAktif = birim === "gram" && girisModu === "birimFiyati";
+  const adetToplamModuAktif = birim === "adet" && girisModu === "toplam";
+  const fiyatNum = kgModuAktif
+    ? (kgFiyatiNum > 0 && miktarNum > 0 ? (kgFiyatiNum * miktarNum) / 1000 : NaN)
+    : adetToplamModuAktif
+    ? (girilenFiyatNum > 0 ? girilenFiyatNum / Math.max(kacTane, 1) : NaN) // kaç tane 0 ise girilen tutar tek adedin fiyatıdır
+    : girilenFiyatNum;
+  const gecerli = fiyatNum > 0 && miktarNum > 0 && kacTane >= 0;
+
+  const birimFiyati = fiyatNum > 0 && miktarNum > 0
+    ? birim === "gram"
+      ? (fiyatNum / miktarNum) * 1000
+      : fiyatNum / miktarNum
+    : null;
+
+  const satirToplami = gecerli ? fiyatNum * kacTane : null;
+
+  const toplam = useMemo(
+    () => urunler.reduce((acc, u) => acc + u.satirToplami, 0),
+    [urunler]
+  );
+  const toplamAdet = useMemo(
+    () => urunler.reduce((acc, u) => acc + u.kacTane, 0),
+    [urunler]
+  );
+  const toplamBaskasi = useMemo(
+    () => urunler.reduce((acc, u) => acc + u.fiyat * (u.baskasiAdet || 0), 0),
+    [urunler]
+  );
+  const baskasiBirimSayisi = useMemo(
+    () => urunler.reduce((acc, u) => acc + (u.baskasiAdet || 0), 0),
+    [urunler]
+  );
+
+  const kkFormTemizle = () => {
+    setKkBanka("");
+    setKkKanal("NFC");
+    setKkKategori("Tümü");
+    setKkEsik("");
+    setKkPuan("");
+    setKkTavan("");
+    setKkDuzenleId(null);
+    setKkKural("her_cekim");
+  };
+
+  const kkKaydet = () => {
+    const esikNum = parseFloat(kkEsik.replace(",", "."));
+    const puanNum = parseFloat(kkPuan.replace(",", "."));
+    const tavanNum = parseFloat((kkTavan || "").replace(",", ".")) || Infinity;
+    if (!kkBanka.trim() || !(esikNum > 0) || !(puanNum > 0)) return;
+    const kayit = { id: kkDuzenleId || Date.now(), banka: kkBanka.trim(), kanal: kkKanal, kategori: kkKategori || "Tümü", esik: esikNum, puan: puanNum, tavan: tavanNum === Infinity ? null : tavanNum, kural: kkKural };
+    if (kkDuzenleId) {
+      setKartKampanyalari((prev) => prev.map((k) => (k.id === kkDuzenleId ? kayit : k)));
+    } else {
+      setKartKampanyalari((prev) => [kayit, ...prev]);
+    }
+    kkFormTemizle();
+  };
+
+  const kkDuzenle = (k) => {
+    setKkDuzenleId(k.id);
+    setKkBanka(k.banka);
+    setKkKanal(k.kanal);
+    setKkKategori(k.kategori || "Tümü");
+    setKkEsik(String(k.esik).replace(".", ","));
+    setKkPuan(String(k.puan).replace(".", ","));
+    setKkTavan(k.tavan ? String(k.tavan).replace(".", ",") : "");
+    setKkKural(k.kural || "her_cekim");
+  };
+
+  const kkSil = (id) => {
+    const k = kartKampanyalari.find((x) => x.id === id);
+    onayIste({
+      baslik: "Kampanyayı sil",
+      mesaj: <><b style={{ color: INK }}>{k ? `${k.banka} · ${k.kanal}` : "Bu kampanya"}</b> silinecek. Emin misiniz?</>,
+      onEvet: () => {
+        setKartKampanyalari((prev) => prev.filter((x) => x.id !== id));
+        if (kkDuzenleId === id) kkFormTemizle();
+      },
+    });
+  };
+
+  const kuralTipiBul = (id) => kuralTipleri.find((kt) => kt.id === id) || { id, ad: "Bilinmeyen tip", yontem: "her_cekim" };
+
+  const ktFormTemizle = () => {
+    setKtAd("");
+    setKtYontem("her_cekim");
+    setKtDuzenleId(null);
+  };
+
+  const ktKaydet = () => {
+    if (!ktAd.trim()) return;
+    const kayit = { id: ktDuzenleId || `ozel_${Date.now()}`, ad: ktAd.trim(), yontem: ktYontem };
+    if (ktDuzenleId) {
+      setKuralTipleri((prev) => prev.map((kt) => (kt.id === ktDuzenleId ? kayit : kt)));
+    } else {
+      setKuralTipleri((prev) => [...prev, kayit]);
+    }
+    ktFormTemizle();
+  };
+
+  const ktDuzenle = (kt) => {
+    setKtDuzenleId(kt.id);
+    setKtAd(kt.ad);
+    setKtYontem(kt.yontem);
+  };
+
+  const ktSil = (id) => {
+    if (kuralTipleri.length <= 1) return;
+    const kullaniliyorMu = kartKampanyalari.some((k) => k.kural === id);
+    const kt = kuralTipleri.find((x) => x.id === id);
+    onayIste({
+      baslik: "Koşul tipini sil",
+      mesaj: <><b style={{ color: INK }}>{kt ? kt.ad : "Bu koşul tipi"}</b> silinecek.{kullaniliyorMu ? " Bu koşul tipini kullanan kampanyalar var; o kampanyalar “Her Çekimde” yöntemine döner." : ""} Emin misiniz?</>,
+      onEvet: () => {
+        setKuralTipleri((prev) => prev.filter((x) => x.id !== id));
+        if (ktDuzenleId === id) ktFormTemizle();
+      },
+    });
+  };
+
+  // Bu ayki gerçek alışverişler: kaydedilmiş geçmiş + (varsa) şu an açık olan liste "bugün" kabul edilir.
+  const ayIslemleri = useMemo(() => {
+    const simdi = new Date();
+    const ayBasi = new Date(simdi.getFullYear(), simdi.getMonth(), 1);
+    const islemler = [];
+    gecmisAlisverisler.forEach((a) => {
+      const t = new Date(a.tarih);
+      if (t >= ayBasi) {
+        islemler.push({ tarih: t, tutar: a.urunler.reduce((s, u) => s + u.satirToplami, 0), kategori: a.kategori || "Market" });
+      }
+    });
+    if (urunler.length > 0) {
+      islemler.push({ tarih: simdi, tutar: toplam, kategori: aktifKategori || "Market" });
+    }
+    return islemler.sort((a, b) => a.tarih - b.tarih);
+  }, [gecmisAlisverisler, urunler, toplam, aktifKategori]);
+
+  const hesaplaKampanyaPuani = (k, islemlerHam) => {
+    const kKategori = k.kategori || "Tümü";
+    const islemler = kKategori === "Tümü" ? islemlerHam : islemlerHam.filter((isl) => isl.kategori === kKategori);
+    if (islemler.length === 0) return { kazanilan: 0, tavanaTakildi: false, detay: "bu ay bu kategoride alışveriş yok" };
+    const yontem = kuralTipiBul(k.kural).yontem;
+    let hamPuan = 0;
+    if (yontem === "her_cekim") {
+      islemler.forEach((isl) => {
+        hamPuan += Math.floor(isl.tutar / k.esik) * k.puan;
+      });
+    } else {
+      // günlere grupla
+      const gunler = {};
+      islemler.forEach((isl) => {
+        const key = yerelGunAnahtari(isl.tarih);
+        if (!gunler[key]) gunler[key] = [];
+        gunler[key].push(isl);
+      });
+      if (yontem === "gunluk_toplam") {
+        Object.values(gunler).forEach((gunIslemleri) => {
+          const gunToplami = gunIslemleri.reduce((s, i) => s + i.tutar, 0);
+          hamPuan += Math.floor(gunToplami / k.esik) * k.puan;
+        });
+      } else if (yontem === "gunde_ilk") {
+        Object.values(gunler).forEach((gunIslemleri) => {
+          const ilk = gunIslemleri.slice().sort((a, b) => a.tarih - b.tarih)[0];
+          if (ilk.tutar >= k.esik) hamPuan += k.puan;
+        });
+      }
+    }
+    const kazanilan = k.tavan ? Math.min(hamPuan, k.tavan) : hamPuan;
+    const tavanaTakildi = !!(k.tavan && hamPuan > k.tavan);
+    return { kazanilan, tavanaTakildi };
+  };
+
+  const kkSonuclar = useMemo(() => {
+    return kartKampanyalari
+      .map((k) => ({ ...k, ...hesaplaKampanyaPuani(k, ayIslemleri) }))
+      .sort((a, b) => b.kazanilan - a.kazanilan);
+  }, [kartKampanyalari, ayIslemleri, kuralTipleri]);
+
+  // Tek işlem simülatörü: "şu an X TL harcasam" hızlı deneme (mevcut kurallardan bağımsız, tek çekim varsayımıyla)
+  const kkHesaplamaTutari = useMemo(() => {
+    const manuel = parseFloat((kkHesapTutari || "").replace(",", "."));
+    if (manuel > 0) return manuel;
+    return toplam;
+  }, [kkHesapTutari, toplam]);
+
+  const kkSimulasyon = useMemo(() => {
+    return kartKampanyalari
+      .map((k) => {
+        const yontem = kuralTipiBul(k.kural).yontem;
+        let kazanilan;
+        if (yontem === "gunde_ilk") {
+          kazanilan = kkHesaplamaTutari >= k.esik ? k.puan : 0;
+        } else {
+          kazanilan = Math.floor(kkHesaplamaTutari / k.esik) * k.puan;
+        }
+        if (k.tavan) kazanilan = Math.min(kazanilan, k.tavan);
+        return { ...k, kazanilan };
+      })
+      .sort((a, b) => b.kazanilan - a.kazanilan);
+  }, [kartKampanyalari, kkHesaplamaTutari, kuralTipleri]);
+
+  // Şu anki liste + tüm kaydedilmiş geçmiş alışverişlerdeki ürünleri tarayıp,
+  // her ürün adı için en son (en güncel) fiyat/miktar/birim bilgisini tutar.
+  const tumUrunKayitlari = useMemo(() => {
+    const kayitlar = {};
+    const listeler = [
+      ...gecmisAlisverisler.map((a) => ({ tarih: a.tarih, urunler: a.urunler })),
+      { tarih: new Date().toISOString(), urunler },
+    ];
+    listeler.forEach((liste) => {
+      liste.urunler.forEach((u) => {
+        if (!u.ad || u.ad === "Ürün") return;
+        const key = (u.ad || "").trim().toLocaleLowerCase("tr");
+        const mevcut = kayitlar[key];
+        if (!mevcut || new Date(liste.tarih) >= new Date(mevcut.tarih)) {
+          kayitlar[key] = { ad: u.ad, birim: u.birim, fiyat: u.fiyat, miktar: u.miktar, birimFiyati: u.birimFiyati, girisModu: u.girisModu, marketAdi: u.marketAdi || "", tarih: liste.tarih };
+        }
+      });
+    });
+    return kayitlar;
+  }, [urunler, gecmisAlisverisler]);
+
+  const tumMarketAdlari = useMemo(() => {
+    const set = new Set();
+    urunler.forEach((u) => { if (u.marketAdi) set.add(u.marketAdi); });
+    gecmisAlisverisler.forEach((a) => a.urunler.forEach((u) => { if (u.marketAdi) set.add(u.marketAdi); }));
+    return Array.from(set).sort((a, b) => a.localeCompare(b, "tr"));
+  }, [urunler, gecmisAlisverisler]);
+
+  const tumKategoriler = useMemo(() => {
+    const set = new Set(["Market", "Restoran", "Akaryakıt"]);
+    gecmisAlisverisler.forEach((a) => { if (a.kategori) set.add(a.kategori); });
+    return Array.from(set).sort((a, b) => a.localeCompare(b, "tr"));
+  }, [gecmisAlisverisler]);
+
+  const oneriler = useMemo(() => {
+    const q = ad.trim().toLocaleLowerCase("tr");
+    if (!q) return [];
+    const isimSeti = new Map();
+    Object.values(tumUrunKayitlari).forEach((k) => isimSeti.set(k.ad.toLocaleLowerCase("tr"), k.ad));
+    urunGecmisi.forEach((n) => { if (!isimSeti.has(n.toLocaleLowerCase("tr"))) isimSeti.set(n.toLocaleLowerCase("tr"), n); });
+    return Array.from(isimSeti.values())
+      .filter((n) => n.toLocaleLowerCase("tr").includes(q) && n.toLocaleLowerCase("tr") !== q)
+      .slice(0, 6);
+  }, [ad, tumUrunKayitlari, urunGecmisi]);
+
+  const oneriSec = (isim) => {
+    setAd(isim);
+    const kayit = tumUrunKayitlari[isim.trim().toLocaleLowerCase("tr")];
+    if (kayit) {
+      const alanlar = kayittanFiyatAlanlari(kayit, kacTane);
+      setBirim(kayit.birim);
+      setGirisModu(alanlar.girisModu);
+      setFiyat(alanlar.fiyatMetni);
+      setKgFiyati(alanlar.kgFiyatMetni);
+      setMiktar(sayiMetni(kayit.miktar));
+    }
+    setOneriGoster(false);
+  };
+
+  const gosterilecekUrunler = useMemo(() => {
+    const q = arama.trim().toLocaleLowerCase("tr");
+    if (!q) return urunler;
+    return urunler.filter((u) => (u.ad || "").toLocaleLowerCase("tr").includes(q));
+  }, [urunler, arama]);
+
+  const baskasiArttir = (id) =>
+    setUrunler((prev) =>
+      prev.map((u) =>
+        u.id === id ? { ...u, baskasiAdet: ((u.baskasiAdet || 0) + 1) % (u.kacTane + 1) } : u
+      )
+    );
+
+  const kimIcinGuncelle = (id, deger) =>
+    setUrunler((prev) => prev.map((u) => (u.id === id ? { ...u, kimIcin: deger } : u)));
+
+  const bugununAdi = () => new Date().toLocaleDateString("tr-TR", { day: "2-digit", month: "long", year: "numeric" });
+
+  // Listedeki ürünlerin hepsinde aynı market yazıyorsa onu öner.
+  const listeninMarketi = () => {
+    const set = new Set(urunler.map((u) => (u.marketAdi || "").trim()).filter(Boolean));
+    return set.size === 1 ? [...set][0] : "";
+  };
+
+  const kaydetPaneliniAc = () => {
+    setKaydetTarih(yerelGunAnahtari(new Date()));
+    setKaydetMarket(listeninMarketi());
+    setKaydetPaneliAcik(true);
+  };
+
+  const alisverisiKaydet = () => {
+    if (urunler.length === 0) return;
+    const market = (kaydetMarket || "").trim();
+    const isim = kayitIsmiOlustur(kaydetTarih, market);
+    // Kayıt tarihi takvimden seçilen gün olur. Bugünse şu anki saat, geçmiş bir günse öğlen 12:00 kullanılır
+    // (fiyat karşılaştırması, sıralama ve kart puanı hesapları bu tarihe göre yapılır).
+    const secilen = takvimdenTarih(kaydetTarih);
+    const simdi = new Date();
+    const tarih = (!secilen || yerelGunAnahtari(secilen) === yerelGunAnahtari(simdi))
+      ? simdi
+      : new Date(secilen.getFullYear(), secilen.getMonth(), secilen.getDate(), 12, 0, 0);
+    // Market adı girilmemiş ürünlere alışverişin market adını yaz (fiyat karşılaştırmasında görünsün).
+    const kaydedilecek = urunler.map((u) => (market && !(u.marketAdi || "").trim()) ? { ...u, marketAdi: market } : u);
+    const yeni = { id: Date.now(), isim, tarih: tarih.toISOString(), urunler: kaydedilecek, kategori: aktifKategori || "Market" };
+    setGecmisAlisverisler((prev) => [yeni, ...prev]);
+    setUrunler([]);
+    setKaydetTarih("");
+    setKaydetMarket("");
+    formuTemizle();
+    setAktifKategori("Market");
+    setKaydetPaneliAcik(false);
+  };
+
+  const alisverisiSil = (id) => {
+    const a = gecmisAlisverisler.find((x) => x.id === id);
+    onayIste({
+      baslik: "Alışverişi sil",
+      mesaj: <><b style={{ color: INK }}>{a ? a.isim : "Bu alışveriş"}</b> ve içindeki {a ? a.urunler.length : 0} ürün tamamen silinecek. Emin misiniz?</>,
+      onEvet: () => setGecmisAlisverisler((prev) => prev.filter((x) => x.id !== id)),
+    });
+  };
+
+  const arsivIsimGuncelle = (arsivId, yeniIsim) => {
+    const isim = yeniIsim.trim();
+    if (!isim) return;
+    setGecmisAlisverisler((prev) => prev.map((a) => (a.id === arsivId ? { ...a, isim } : a)));
+  };
+
+  const arsivKategoriGuncelle = (arsivId, yeniKategori) => {
+    setGecmisAlisverisler((prev) => prev.map((a) => (a.id === arsivId ? { ...a, kategori: yeniKategori } : a)));
+  };
+
+  const arsivUrunSil = (arsivId, urunId) => {
+    const a0 = gecmisAlisverisler.find((a) => a.id === arsivId);
+    const u0 = a0 && a0.urunler.find((u) => u.id === urunId);
+    onayIste({
+      baslik: "Ürünü sil",
+      mesaj: <>{urunAdiGoster(u0 && u0.ad)} <b style={{ color: INK }}>{a0 ? a0.isim : ""}</b> alışverişinden silinecek. Bu ürünü silmek istediğinize emin misiniz?</>,
+      onEvet: () => {
+        setGecmisAlisverisler((prev) =>
+          prev.map((a) => (a.id === arsivId ? { ...a, urunler: a.urunler.filter((u) => u.id !== urunId) } : a))
+        );
+        setArsivDraft((d) => (d && d.arsivId === arsivId && d.urunId === urunId ? null : d));
+      },
+    });
+  };
+
+  const arsivDuzenlemeyeBasla = (arsivId, u) => {
+    setArsivDraft({
+      arsivId,
+      urunId: u.id,
+      ad: u.ad === "Ürün" ? "" : (u.ad || ""),
+      birim: u.birim,
+      ...(() => { const al = kayittanFiyatAlanlari(u, u.kacTane); return { fiyat: al.fiyatMetni, kgFiyati: al.kgFiyatMetni, girisModu: al.girisModu }; })(),
+      miktar: sayiMetni(u.miktar),
+      kacTane: u.kacTane,
+      baskasiAdet: u.baskasiAdet || 0,
+      kimIcin: u.kimIcin || "",
+    });
+  };
+
+  const kayittanDuzenlemeyeGit = (kay) => {
+    const trip = gecmisAlisverisler.find((a) => a.id === kay.arsivId);
+    const urun = trip && trip.urunler.find((u) => u.id === kay.urunId);
+    if (!trip || !urun) return;
+    setAcikKarsilastirma(null);
+    setAcikAlisveris(trip.id);
+    arsivDuzenlemeyeBasla(trip.id, urun);
+    setTimeout(() => {
+      document.getElementById(`arsiv-kayit-${trip.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 80);
+  };
+
+  const arsivYeniUrunBaslat = (arsivId) => {
+    setArsivDraft({
+      arsivId,
+      urunId: null,
+      ad: "",
+      birim: "gram",
+      fiyat: "",
+      miktar: "",
+      kacTane: 1,
+      baskasiAdet: 0,
+      kimIcin: "",
+      girisModu: "toplam",
+      kgFiyati: "",
+    });
+  };
+
+  const arsivDraftIptal = () => setArsivDraft(null);
+
+  const hesaplaArsivDraftFiyat = (d) => {
+    if (!d) return NaN;
+    const girisModu = d.girisModu || "toplam";
+    const kacTaneNum = Math.max(kacTaneOku(d.kacTane), 1);
+    const miktarNum = parseFloat(String(d.miktar).replace(",", "."));
+    if (d.birim === "gram" && girisModu === "birimFiyati") {
+      const kgFiyatiNum = parseFloat(String(d.kgFiyati || "").replace(",", "."));
+      return kgFiyatiNum > 0 && miktarNum > 0 ? (kgFiyatiNum * miktarNum) / 1000 : NaN;
+    }
+    if (d.birim === "adet" && girisModu === "toplam") {
+      const girilenNum = parseFloat(String(d.fiyat).replace(",", "."));
+      return girilenNum > 0 ? girilenNum / kacTaneNum : NaN;
+    }
+    return parseFloat(String(d.fiyat).replace(",", "."));
+  };
+
+  const arsivDraftKaydet = () => {
+    if (!arsivDraft) return;
+    const fiyatNum = hesaplaArsivDraftFiyat(arsivDraft);
+    const miktarNum = parseFloat(String(arsivDraft.miktar).replace(",", "."));
+    const kacTaneNum = kacTaneOku(arsivDraft.kacTane);
+    const baskasiAdetNum = Math.min(Number(arsivDraft.baskasiAdet) || 0, kacTaneNum);
+    if (!(fiyatNum > 0) || !(miktarNum > 0)) return;
+    const isim = arsivDraft.ad.trim() || "Ürün";
+    const yeniMi = arsivDraft.urunId === null || arsivDraft.urunId === undefined;
+    setGecmisAlisverisler((prev) =>
+      prev.map((a) => {
+        if (a.id !== arsivDraft.arsivId) return a;
+        if (yeniMi) {
+          const yeniUrun = {
+            id: Date.now(),
+            ad: isim,
+            birim: arsivDraft.birim,
+            fiyat: fiyatNum,
+            miktar: miktarNum,
+            kacTane: kacTaneNum,
+            birimFiyati: hesaplaBirimFiyati(fiyatNum, miktarNum, arsivDraft.birim),
+            satirToplami: fiyatNum * kacTaneNum,
+            girisModu: arsivDraft.girisModu || "toplam",
+            baskasiAdet: baskasiAdetNum,
+            kimIcin: baskasiAdetNum > 0 ? (arsivDraft.kimIcin || "").trim() : "",
+            marketAdi: "",
+          };
+          return { ...a, urunler: [...a.urunler, yeniUrun] };
+        }
+        return {
+          ...a,
+          urunler: a.urunler.map((u) =>
+            u.id === arsivDraft.urunId
+              ? {
+                  ...u,
+                  ad: isim,
+                  birim: arsivDraft.birim,
+                  fiyat: fiyatNum,
+                  miktar: miktarNum,
+                  kacTane: kacTaneNum,
+                  birimFiyati: hesaplaBirimFiyati(fiyatNum, miktarNum, arsivDraft.birim),
+                  satirToplami: fiyatNum * kacTaneNum,
+                  girisModu: arsivDraft.girisModu || "toplam",
+                  baskasiAdet: baskasiAdetNum,
+                  kimIcin: baskasiAdetNum > 0 ? (arsivDraft.kimIcin || "").trim() : "",
+                }
+              : u
+          ),
+        };
+      })
+    );
+    if (isim !== "Ürün") gecmiseEkle(isim);
+    setArsivDraft(null);
+  };
+
+  const renderArsivFiyatAlanlari = () => {
+    if (!arsivDraft) return null;
+    const girisModu = arsivDraft.girisModu || "toplam";
+    const kgModu = arsivDraft.birim === "gram" && girisModu === "birimFiyati";
+    const adetToplamModu = arsivDraft.birim === "adet" && girisModu === "toplam";
+    const hesaplananFiyat = hesaplaArsivDraftFiyat(arsivDraft);
+    return (
+      <>
+        <div className="flex gap-1.5 mb-1.5">
+          {["gram", "adet"].map((b) => (
+            <button
+              key={b}
+              onClick={() => setArsivDraft((p) => ({ ...p, birim: b, girisModu: "toplam", kgFiyati: "" }))}
+              className="flex-1 py-1 rounded-lg text-[9.5px]"
+              style={{ background: arsivDraft.birim === b ? GREEN : "#fff", color: arsivDraft.birim === b ? "#fff" : INK, fontWeight: 700 }}
+            >
+              {b === "gram" ? "Gram ile" : "Adet ile"}
+            </button>
+          ))}
+        </div>
+        <div className="flex gap-1.5 mb-1.5">
+          {[
+            { k: "toplam", l: arsivDraft.birim === "adet" ? "Hepsine ödediğim toplamı biliyorum" : "Toplam fiyatı biliyorum" },
+            { k: "birimFiyati", l: arsivDraft.birim === "gram" ? "Kg fiyatını biliyorum" : "Bir paketin fiyatını biliyorum" },
+          ].map((m) => (
+            <button
+              key={m.k}
+              onClick={() => setArsivDraft((p) => ({ ...p, girisModu: m.k, fiyat: "", kgFiyati: "" }))}
+              className="flex-1 py-1 rounded-lg text-[9px]"
+              style={{ background: girisModu === m.k ? `${GREEN}18` : "#fff", color: girisModu === m.k ? GREEN : MUTED, fontWeight: 700 }}
+            >
+              {m.l}
+            </button>
+          ))}
+        </div>
+        <div className="grid gap-1.5" style={{ gridTemplateColumns: "1.25fr 1fr 0.8fr" }}>
+          <div className="flex flex-col min-w-0">
+            <label className="text-[8.5px] mb-0.5 pl-0.5 truncate" style={{ color: MUTED, fontWeight: 700, letterSpacing: "0.02em" }}>
+              {kgModu ? "KG FİYATI (₺/kg)" : adetToplamModu ? "HEPSİNE ÖDEDİĞİN (₺)" : arsivDraft.birim === "adet" ? "BİR PAKETİN FİYATI (₺)" : "FİYAT (₺)"}
+            </label>
+            {kgModu ? (
+              <input
+                value={arsivDraft.kgFiyati || ""}
+                onChange={(e) => setArsivDraft((p) => ({ ...p, kgFiyati: e.target.value }))}
+                placeholder="0,00"
+                inputMode="decimal"
+                className="w-full text-[12px] rounded-lg px-2 py-1.5 outline-none"
+                style={{ background: "#fff", color: INK, fontWeight: 700, fontFamily: "'IBM Plex Mono', monospace" }}
+              />
+            ) : (
+              <input
+                value={arsivDraft.fiyat}
+                onChange={(e) => setArsivDraft((p) => ({ ...p, fiyat: e.target.value }))}
+                placeholder="0,00"
+                inputMode="decimal"
+                className="w-full text-[12px] rounded-lg px-2 py-1.5 outline-none"
+                style={{ background: "#fff", color: INK, fontWeight: 700, fontFamily: "'IBM Plex Mono', monospace" }}
+              />
+            )}
+          </div>
+          <div className="flex flex-col min-w-0">
+            <label className="text-[8.5px] mb-0.5 pl-0.5 truncate" style={{ color: MUTED, fontWeight: 700, letterSpacing: "0.02em" }}>
+              {arsivDraft.birim === "gram" ? "GRAMAJ (g)" : "KOLİDEKİ ADET"}
+            </label>
+            <input
+              value={arsivDraft.miktar}
+              onChange={(e) => setArsivDraft((p) => ({ ...p, miktar: e.target.value }))}
+              placeholder={arsivDraft.birim === "gram" ? "0" : "1"}
+              inputMode="decimal"
+              className="w-full text-[12px] rounded-lg px-2 py-1.5 outline-none"
+              style={{ background: "#fff", color: INK, fontWeight: 700, fontFamily: "'IBM Plex Mono', monospace" }}
+            />
+          </div>
+          <div className="flex flex-col min-w-0">
+            <label className="text-[8.5px] mb-0.5 pl-0.5 truncate" style={{ color: MUTED, fontWeight: 700, letterSpacing: "0.02em" }}>KAÇ TANE</label>
+            <input
+              value={arsivDraft.kacTane}
+              onChange={(e) => setArsivDraft((p) => ({ ...p, kacTane: e.target.value.replace(/[^0-9]/g, "") }))}
+              placeholder="1"
+              inputMode="numeric"
+              className="w-full text-[12px] rounded-lg px-2 py-1.5 outline-none"
+              style={{ background: "#fff", color: INK, fontWeight: 700, fontFamily: "'IBM Plex Mono', monospace" }}
+            />
+          </div>
+        </div>
+        {(() => {
+          // İlk kayıt ekranındaki hesap satırlarının aynısı
+          const miktarN = parseFloat(String(arsivDraft.miktar ?? "").replace(",", "."));
+          const kacTaneN = kacTaneOku(arsivDraft.kacTane);
+          const gecerliD = hesaplananFiyat > 0 && miktarN > 0;
+          const bf = gecerliD ? hesaplaBirimFiyati(hesaplananFiyat, miktarN, arsivDraft.birim) : null;
+          const satirT = gecerliD ? hesaplananFiyat * kacTaneN : null;
+          return (
+            <div className="mt-2">
+              {(kgModu || adetToplamModu) && (
+                <div className="flex items-center justify-between rounded-lg px-2.5 py-1.5 mb-1.5" style={{ background: "#fff" }}>
+                  <span className="text-[10.5px]" style={{ color: GREEN, fontWeight: 600 }}>{kgModu ? "Hesaplanan toplam fiyat" : "Hesaplanan paket fiyatı"}{!kgModu && kacTaneN > 1 && (
+                    <span className="block text-[9px]" style={{ color: MUTED, fontWeight: 500 }}>₺{paraFmt(hesaplananFiyat * kacTaneN)}, {kacTaneN} pakete bölündü</span>
+                  )}</span>
+                  <span className="text-[12px]" style={{ fontWeight: 700, color: hesaplananFiyat > 0 ? GREEN : MUTED, fontFamily: "'IBM Plex Mono', monospace" }}>
+                    {hesaplananFiyat > 0 ? (kgModu ? `₺${paraFmt(hesaplananFiyat)}` : `₺${paraFmt(hesaplananFiyat)} / paket`) : "—"}
+                  </span>
+                </div>
+              )}
+              <div className="rounded-lg px-2.5 py-1.5" style={{ background: "#fff" }}>
+                <div className="flex items-center justify-between">
+                  <span className="text-[10.5px]" style={{ color: GREEN, fontWeight: 600 }}>{arsivDraft.birim === "gram" ? "Kilogram fiyatı" : "Birim (tane) fiyatı"}</span>
+                  <span className="text-[12px]" style={{ fontWeight: 700, color: bf ? GREEN : MUTED, fontFamily: "'IBM Plex Mono', monospace" }}>
+                    {bf ? `₺${paraFmt(bf)} / ${arsivDraft.birim === "gram" ? "kg" : "adet"}` : "—"}
+                  </span>
+                </div>
+                {kacTaneN > 1 && satirT && (
+                  <div className="flex items-center justify-between mt-1 pt-1" style={{ borderTop: `1px dashed ${GREEN}33` }}>
+                    <span className="text-[10.5px]" style={{ color: GREEN, fontWeight: 600 }}>{kacTaneN} tane toplamı</span>
+                    <span className="text-[12px]" style={{ fontWeight: 700, color: GREEN, fontFamily: "'IBM Plex Mono', monospace" }}>₺{paraFmt(satirT)}</span>
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })()}
+      </>
+    );
+  };
+
+  const TR_AYLAR = {
+    "ocak": 0, "şubat": 1, "subat": 1, "mart": 2, "nisan": 3, "mayıs": 4, "mayis": 4,
+    "haziran": 5, "temmuz": 6, "ağustos": 7, "agustos": 7, "eylül": 8, "eylul": 8,
+    "ekim": 9, "kasım": 10, "kasim": 10, "aralık": 11, "aralik": 11,
+  };
+
+  const isimdenTarihCikar = (isim) => {
+    if (!isim) return null;
+    const m = isim.match(/(\d{1,2})\s+([a-zçğıöşü]+)\s+(\d{4})/i);
+    if (!m) return null;
+    const gun = parseInt(m[1], 10);
+    const ay = TR_AYLAR[m[2].toLocaleLowerCase("tr")];
+    const yil = parseInt(m[3], 10);
+    if (ay === undefined || !gun || !yil) return null;
+    return new Date(yil, ay, gun);
+  };
+
+  const gecmisAlisverislerSirali = useMemo(() => {
+    if (arsivSiralamaTuru === "az") {
+      return [...gecmisAlisverisler].sort((a, b) => a.isim.localeCompare(b.isim, "tr"));
+    }
+    return [...gecmisAlisverisler].sort((a, b) => {
+      const da = isimdenTarihCikar(a.isim) || new Date(a.tarih);
+      const db = isimdenTarihCikar(b.isim) || new Date(b.tarih);
+      return db - da;
+    });
+  }, [gecmisAlisverisler, arsivSiralamaTuru]);
+
+  const urunFiyatGruplari = useMemo(() => {
+    const gruplar = {};
+    // tarihe göre eski -> yeni sırala ki karşılaştırma yönü doğru olsun
+    const siraliAlisverisler = [...gecmisAlisverisler].sort((a, b) => new Date(a.tarih) - new Date(b.tarih));
+    siraliAlisverisler.forEach((a) => {
+      a.urunler.forEach((u) => {
+        if (!u.birimFiyati) return;
+        const key = (u.ad || "").trim().toLocaleLowerCase("tr");
+        if (!gruplar[key]) gruplar[key] = [];
+        gruplar[key].push({ ad: u.ad, tarih: a.tarih, alisverisIsim: a.isim, marketAdi: u.marketAdi || "", birimFiyati: u.birimFiyati, birim: u.birim, arsivId: a.id, urunId: u.id });
+      });
+    });
+    return gruplar;
+  }, [gecmisAlisverisler]);
+
+  const fiyatKarsilastirma = useMemo(() => {
+    const sonuc = [];
+    Object.values(urunFiyatGruplari).forEach((kayitlar) => {
+      if (kayitlar.length < 2) return;
+      const onceki = kayitlar[kayitlar.length - 2];
+      const sonraki = kayitlar[kayitlar.length - 1];
+      if (onceki.birim !== sonraki.birim) return;
+      const fark = sonraki.birimFiyati - onceki.birimFiyati;
+      const yuzde = onceki.birimFiyati > 0 ? (fark / onceki.birimFiyati) * 100 : 0;
+      sonuc.push({ ad: sonraki.ad, birim: sonraki.birim, onceki, sonraki, fark, yuzde, tumKayitlar: kayitlar });
+    });
+    sonuc.sort((a, b) => Math.abs(b.yuzde) - Math.abs(a.yuzde));
+    return sonuc;
+  }, [urunFiyatGruplari]);
+
+  const [karsilastirmaArama, setKarsilastirmaArama] = useState("");
+
+  const karsilastirmaAramaSonucu = useMemo(() => {
+    const q = karsilastirmaArama.trim().toLocaleLowerCase("tr");
+    if (!q) return [];
+    return Object.entries(urunFiyatGruplari)
+      .filter(([key]) => key.includes(q))
+      .map(([, kayitlar]) => ({
+        ad: kayitlar[kayitlar.length - 1].ad,
+        kayitlar: [...kayitlar].sort((a, b) => new Date(b.tarih) - new Date(a.tarih)),
+      }))
+      .sort((a, b) => a.ad.localeCompare(b.ad, "tr"));
+  }, [urunFiyatGruplari, karsilastirmaArama]);
+
+  const baskaGruplari = useMemo(() => {
+    const map = {};
+    urunler.forEach((u) => {
+      if ((u.baskasiAdet || 0) > 0) {
+        const key = (u.kimIcin || "").trim() || "İsim belirtilmedi";
+        if (!map[key]) map[key] = [];
+        map[key].push(u);
+      }
+    });
+    return map;
+  }, [urunler]);
+
+  const siralaAZ = () =>
+    setUrunler((prev) => [...prev].sort((a, b) => a.ad.localeCompare(b.ad, "tr")));
+
+  const yukariTasi = (index) => {
+    if (index === 0) return;
+    setUrunler((prev) => {
+      const arr = [...prev];
+      [arr[index - 1], arr[index]] = [arr[index], arr[index - 1]];
+      return arr;
+    });
+  };
+
+  const asagiTasi = (index) => {
+    setUrunler((prev) => {
+      if (index === prev.length - 1) return prev;
+      const arr = [...prev];
+      [arr[index], arr[index + 1]] = [arr[index + 1], arr[index]];
+      return arr;
+    });
+  };
+
+  const formuTemizle = () => {
+    setAd("");
+    setMarketAdi("");
+    setFiyat("");
+    setMiktar("");
+    setKacTane(1);
+    setBirim("gram");
+    setEditingId(null);
+    setGirisModu("toplam");
+    setKgFiyati("");
+  };
+
+  const gecmiseEkle = (isim) => {
+    if (!isim || isim === "Ürün") return;
+    setUrunGecmisi((prev) => {
+      if (prev.some((n) => n.toLocaleLowerCase("tr") === isim.toLocaleLowerCase("tr"))) return prev;
+      return [isim, ...prev].slice(0, 200);
+    });
+  };
+
+  const hesaplaBirimFiyati = (f, m, b) =>
+    f > 0 && m > 0 ? (b === "gram" ? (f / m) * 1000 : f / m) : null;
+
+  const [fisMetni, setFisMetni] = useState("");
+
+  const fisMetniAyristir = () => {
+    setTaramaHata("");
+    setTaramaSonuclari([]);
+    try {
+      const temiz = fisMetni.trim().replace(/```json|```/g, "").replace(/[\u201C\u201D]/g, '"').replace(/[\u2018\u2019]/g, "'").trim();
+      const dizi = JSON.parse(temiz);
+      if (!Array.isArray(dizi) || dizi.length === 0) throw new Error("Liste boş veya format hatalı");
+      setTaramaSonuclari(
+        dizi.map((u, i) => {
+          const birimT = u.birim === "adet" ? "adet" : "gram";
+          const fiyatT = Number(String(u.fiyat ?? "").replace(",", ".")) || 0;
+          // Gramaj yoksa 1 gram varsaymak absürt kg fiyatı üretir; boş bırakıp işaretsiz getiriyoruz.
+          const miktarT = Number(String(u.miktar ?? "").replace(",", ".")) || (birimT === "adet" ? 1 : 0);
+          return { gid: i, ad: u.ad || "Ürün", birim: birimT, fiyat: fiyatT, miktar: miktarT, kacTane: Number(u.kacTane) || 1, dahil: fiyatT > 0 && miktarT > 0 };
+        })
+      );
+    } catch (err) {
+      setTaramaHata("Bu metin okunamadı: " + (err && err.message ? err.message : "bilinmeyen hata") + ". Claude'un verdiği JSON'u eksiksiz yapıştırdığından emin ol.");
+    }
+  };
+
+  const taramaAlanGuncelle = (gid, alan, deger) =>
+    setTaramaSonuclari((prev) => prev.map((s) => (s.gid === gid ? { ...s, [alan]: deger } : s)));
+
+  const taramaDahilToggle = (gid) =>
+    setTaramaSonuclari((prev) => prev.map((s) => (s.gid === gid ? { ...s, dahil: !s.dahil } : s)));
+
+  const taramaKapat = () => {
+    setTaramaAcik(false);
+    setTaramaSonuclari([]);
+    setTaramaHata("");
+    setFisMetni("");
+  };
+
+  const taramaListeyeEkle = () => {
+    const eklenecekler = taramaSonuclari.filter((s) => s.dahil && s.ad.trim() && s.fiyat > 0 && s.miktar > 0);
+    if (eklenecekler.length === 0) return;
+    const yeniler = eklenecekler.map((s, i) => ({
+      id: Date.now() + i,
+      ad: s.ad.trim(),
+      birim: s.birim,
+      fiyat: s.fiyat,
+      miktar: s.miktar,
+      kacTane: s.kacTane || 1,
+      birimFiyati: hesaplaBirimFiyati(s.fiyat, s.miktar, s.birim),
+      satirToplami: s.fiyat * (s.kacTane || 1),
+      girisModu: s.birim === "adet" ? "birimFiyati" : "toplam", // fişteki fiyat tek bir ürünün fiyatıdır
+      baskasiAdet: 0,
+      kimIcin: "",
+      marketAdi: "",
+    }));
+    setUrunler((prev) => [...yeniler, ...prev]);
+    eklenecekler.forEach((s) => gecmiseEkle(s.ad.trim()));
+    taramaKapat();
+  };
+
+  const kaydet = () => {
+    if (!gecerli) return;
+    const isim = ad.trim() || "Ürün";
+    gecmiseEkle(isim);
+    if (editingId) {
+      setUrunler((prev) =>
+        prev.map((u) =>
+          u.id === editingId
+            ? {
+                ...u,
+                ad: isim,
+                birim,
+                fiyat: fiyatNum,
+                miktar: miktarNum,
+                kacTane,
+                birimFiyati,
+                satirToplami,
+                girisModu,
+                baskasiAdet: Math.min(u.baskasiAdet || 0, kacTane),
+                marketAdi: marketAdi.trim(),
+              }
+            : u
+        )
+      );
+    } else {
+      setUrunler((prev) => [
+        { id: Date.now(), ad: isim, birim, fiyat: fiyatNum, miktar: miktarNum, kacTane, birimFiyati, satirToplami, girisModu, baskasiAdet: 0, kimIcin: "", marketAdi: marketAdi.trim() },
+        ...prev,
+      ]);
+    }
+    formuTemizle();
+  };
+
+  const duzenle = (u) => {
+    setEditingId(u.id);
+    setAd(u.ad === "Ürün" ? "" : (u.ad || ""));
+    setMarketAdi(u.marketAdi || "");
+    setBirim(u.birim);
+    const alanlar = kayittanFiyatAlanlari(u, u.kacTane);
+    setGirisModu(alanlar.girisModu);
+    setFiyat(alanlar.fiyatMetni);
+    setKgFiyati(alanlar.kgFiyatMetni);
+    setMiktar(sayiMetni(u.miktar));
+    setKacTane(u.kacTane);
+  };
+
+  const sil = (id) => {
+    const u = urunler.find((x) => x.id === id);
+    onayIste({
+      baslik: "Ürünü sil",
+      mesaj: <>{urunAdiGoster(u && u.ad)} listeden silinecek. Bu ürünü silmek istediğinize emin misiniz?</>,
+      onEvet: () => {
+        setUrunler((prev) => prev.filter((x) => x.id !== id));
+        if (editingId === id) formuTemizle();
+      },
+    });
+  };
+  const listeyiTemizle = () => {
+    onayIste({
+      baslik: "Listeyi temizle",
+      mesaj: <>Listedeki <b style={{ color: INK }}>{urunler.length} ürünün tamamı</b> silinecek. Emin misiniz?</>,
+      evet: "Evet, temizle",
+      onEvet: () => { setUrunler([]); formuTemizle(); },
+    });
+  };
+  const paraFmt = (n) => (Number(n) || 0).toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const miktarFmt = (n) => (Number(n) || 0).toLocaleString("tr-TR", { maximumFractionDigits: 0 });
+
+  // Yedek metni sadece yedek paneli açıkken hazırlanır. (Eskiden her dokunuşta tüm geçmiş yeniden
+  // metne çevriliyordu; büyük bir geçmişte bu, mobilde her tuşa basışta takılmaya yol açıyordu.)
+  const yedekJson = useMemo(
+    () => (yedekAcik ? JSON.stringify({ urunler, urunGecmisi, gecmisAlisverisler, kartKampanyalari, kuralTipleri }) : ""),
+    [yedekAcik, urunler, urunGecmisi, gecmisAlisverisler, kartKampanyalari, kuralTipleri]
+  );
+  const yedekMetniOlustur = () => yedekJson || JSON.stringify({ urunler, urunGecmisi, gecmisAlisverisler, kartKampanyalari, kuralTipleri });
+
+  const yedekTextareaRef = useRef(null);
+
+  // Yedek metnini görünen metin kutusunda tamamen seçer. Kutu salt-okunur DEĞİL (iPhone salt-okunur kutularda
+  // "Tümünü Seç / Kopyala" menüsünü göstermiyor); klavye açılmasın diye inputMode="none" kullanılıyor.
+  const yedekMetniniSec = () => {
+    const el = yedekTextareaRef.current;
+    if (!el) return;
+    try {
+      el.focus({ preventScroll: true });
+      el.select();
+      el.setSelectionRange(0, el.value.length);
+    } catch (e) { /* önemli değil */ }
+  };
+
+  // Panoya kopyala. iPhone için bilinen güvenilir yöntem: ekran dışına geçici bir metin kutusu koy,
+  // salt-okunur yapıp (klavye açılmasın) içeriğini seç ve dokunma anında, beklemeden "copy" komutunu çalıştır.
+  const panoyaKopyalaEski = (metin) => {
+    const el = document.createElement("textarea");
+    el.value = metin;
+    el.setAttribute("readonly", "");
+    el.style.cssText = `position:absolute; left:-9999px; top:${window.pageYOffset || document.documentElement.scrollTop || 0}px; font-size:12pt; border:0; padding:0; margin:0;`;
+    document.body.appendChild(el);
+    let ok = false;
+    try {
+      el.focus({ preventScroll: true });
+      el.select();
+      el.setSelectionRange(0, metin.length);
+      ok = !!(document.execCommand && document.execCommand("copy"));
+    } catch (e) {
+      ok = false;
+    }
+    document.body.removeChild(el);
+    try { window.getSelection && window.getSelection().removeAllRanges(); } catch (e) { /* önemli değil */ }
+    return ok;
+  };
+
+  const yedekKopyala = () => {
+    const metin = yedekMetniOlustur();
+    const sonuc = (ok) => {
+      if (ok) {
+        setYedekMesaj("✓ Panoya kopyalandı. Notlar'a yapıştırıp kontrol et — metin geliyorsa yedeğin tamam.");
+      } else {
+        yedekMetniniSec();
+        setYedekMesaj("Bu ekran otomatik kopyalamaya izin vermedi. Metin kutusundaki yazının tamamı seçildi: seçili yazıya bir kez dokun, çıkan menüden 'Kopyala'yı seç. Menü çıkmazsa kutuya basılı tutup 'Tümünü Seç' → 'Kopyala' yap.");
+      }
+      setTimeout(() => setYedekMesaj(""), 12000);
+    };
+    // 1) Modern pano API'si (dokunma anında, ilk iş olarak çağrılmalı)
+    if (navigator.clipboard && navigator.clipboard.writeText && window.isSecureContext !== false) {
+      let bitti = false;
+      navigator.clipboard.writeText(metin).then(
+        () => { if (!bitti) { bitti = true; sonuc(true); } },
+        () => { if (!bitti) { bitti = true; sonuc(panoyaKopyalaEski(metin)); } }
+      );
+      return;
+    }
+    // 2) Eski yöntem
+    sonuc(panoyaKopyalaEski(metin));
+  };
+
+  // Yedeği dosya olarak ver: önce telefonun Paylaş menüsü ("Dosyalar'a Kaydet", Notlar, WhatsApp...),
+  // olmazsa normal indirme.
+  const yedekIndir = async () => {
+    const metin = yedekMetniOlustur();
+    const dosyaAdi = `market-listem-yedek-${yerelGunAnahtari(new Date())}.json`;
+    try {
+      const dosya = new File([metin], dosyaAdi, { type: "application/json" });
+      if (navigator.canShare && navigator.share && navigator.canShare({ files: [dosya] })) {
+        await navigator.share({ files: [dosya], title: "Market Listem yedeği" });
+        setYedekMesaj("✓ Yedek paylaşıldı / kaydedildi.");
+        setTimeout(() => setYedekMesaj(""), 9000);
+        return;
+      }
+    } catch (e) {
+      if (e && e.name === "AbortError") return; // kullanıcı paylaşımı kapattı
+      // izin yoksa normal indirmeye geç
+    }
+    try {
+      const url = URL.createObjectURL(new Blob([metin], { type: "application/json" }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = dosyaAdi;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+      setYedekMesaj("İndirme başlatıldı. Dosya inmediyse bu ekran indirmeye izin vermiyor; 'Kopyala'yı kullan.");
+    } catch (e) {
+      setYedekMesaj("Bu ekranda dosya indirilemedi — 'Kopyala'yı kullan.");
+    }
+    setTimeout(() => setYedekMesaj(""), 9000);
+  };
+
+  // Yedek dosyasından (.json / .txt) geri yükle
+  const yedekDosyaRef = useRef(null);
+  const yedekDosyadanYukle = (e) => {
+    const dosya = e.target.files && e.target.files[0];
+    e.target.value = "";
+    if (!dosya) return;
+    const okuyucu = new FileReader();
+    okuyucu.onload = () => yedekIceAktar(String(okuyucu.result || ""));
+    okuyucu.onerror = () => setYedekMesaj("Dosya okunamadı.");
+    okuyucu.readAsText(dosya);
+  };
+
+  const yedekIceAktar = (metinHam) => {
+    // Kayıtlı veriler daha okunmadan içe aktarılırsa otomatik kaydetme atlanıp yedek kaybolabilir.
+    if (!yuklendi) { setYedekMesaj("Uygulama henüz açılıyor, birkaç saniye sonra tekrar dene."); return; }
+    try {
+      const kaynak = typeof metinHam === "string" ? metinHam : iceAktarMetni;
+      const temiz = kaynak.trim().replace(/^\uFEFF/, "").replace(/[\u201C\u201D]/g, '"').replace(/[\u2018\u2019]/g, "'");
+      const obj = JSON.parse(temiz);
+      if (!Array.isArray(obj.urunler)) throw new Error("'urunler' listesi bulunamadı — bu doğru bir yedek metni değil");
+      const gelenGecmis = Array.isArray(obj.gecmisAlisverisler) ? obj.gecmisAlisverisler : Array.isArray(obj.arsiv) ? obj.arsiv : null;
+      setUrunler(urunListesiOnar(obj.urunler));
+      if (Array.isArray(obj.urunGecmisi)) setUrunGecmisi(gecmisOnar(obj.urunGecmisi));
+      if (gelenGecmis) setGecmisAlisverisler(arsivOnar(gelenGecmis));
+      if (Array.isArray(obj.kartKampanyalari)) setKartKampanyalari(kampanyaOnar(obj.kartKampanyalari));
+      if (kuralTipiOnar(obj.kuralTipleri)) setKuralTipleri(kuralTipiOnar(obj.kuralTipleri));
+      formuTemizle();
+      setArsivDraft(null);
+      // Yedekten dönüldüyse, okunamadığı için kilitlenen kısımlar artık bu yedekle kaydedilebilir
+      DEPO_ANAHTARLARI.forEach((k) => {
+        okunamayanlar.current.delete(k);
+        if (!(k in sonKaydedilen.current)) sonKaydedilen.current[k] = "";
+      });
+      setOkumaSorunu([]);
+      setIceAktarMetni("");
+      setYedekMesaj(`✓ ${obj.urunler.length} ürün, ${(gelenGecmis || []).length} alışveriş geri yüklendi.`);
+    } catch (e) {
+      setYedekMesaj(`Okunamadı: ${e.message}`);
+    }
+  };
+
+  const INK = "#16241C";
+  const GREEN = "#1F7A5C";
+  const CORAL = "#FF6B4A";
+  const PURPLE = "#7C5CFC";
+  const MUTED = "#7C8A82";
+  const BG = "#F2F4F1";
+
+  return (
+    <div ref={kokRef} className="min-h-screen flex justify-center" style={{ background: BG, fontFamily: "'Inter', system-ui, sans-serif" }}>
+      <div className="w-full max-w-sm relative pb-36">
+        {/* Header */}
+        <div className="px-5 pt-7 pb-4 flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <div className="w-10 h-10 rounded-2xl flex items-center justify-center" style={{ background: GREEN }}>
+              <ShoppingBasket size={19} color="#fff" strokeWidth={2} />
+            </div>
+            <div>
+              <h1 className="text-[17px] leading-tight" style={{ fontFamily: "'Sora', sans-serif", fontWeight: 700, color: INK }}>
+                Market Listem
+              </h1>
+              <p className="text-[11px]" style={{ color: MUTED }}>
+                {new Date().toLocaleDateString("tr-TR", { day: "2-digit", month: "long" })}
+              </p>
+            </div>
+          </div>
+          {urunler.length > 0 && (
+            <div className="flex items-center gap-2">
+              <div className="text-[11px] px-2.5 py-1 rounded-full" style={{ background: "#fff", color: GREEN, fontWeight: 700, border: `1px solid ${GREEN}22` }}>
+                {toplamAdet} ürün
+              </div>
+              <button
+                onClick={siralaAZ}
+                className="flex items-center gap-1 text-[10.5px] px-2 py-1"
+                style={{ color: GREEN, fontWeight: 600 }}
+              >
+                <ArrowDownAZ size={12} /> A-Z
+              </button>
+              <button
+                onClick={listeyiTemizle}
+                className="text-[10.5px] px-2 py-1"
+                style={{ color: MUTED, fontWeight: 600 }}
+              >
+                Temizle
+              </button>
+            </div>
+          )}
+        </div>
+
+        {!yuklendi && (
+          <div className="mx-4 mb-2 flex items-center gap-2 rounded-xl px-3 py-2" style={{ background: "#fff", border: `1px solid ${GREEN}22` }}>
+            <span className="w-3 h-3 rounded-full animate-spin" style={{ border: `2px solid ${GREEN}33`, borderTopColor: GREEN }} />
+            <span className="text-[11px]" style={{ color: MUTED, fontWeight: 600 }}>Kayıtlı listen ve geçmişin yükleniyor…</span>
+          </div>
+        )}
+        {okumaSorunu.length > 0 && (
+          <div className="mx-4 mb-2 rounded-xl px-3 py-2.5" style={{ background: `${CORAL}12`, border: `1px solid ${CORAL}55` }}>
+            <div className="text-[11px]" style={{ color: CORAL, fontWeight: 700 }}>Kayıtlı verilerin bir kısmı okunamadı</div>
+            <div className="text-[10px] mt-0.5" style={{ color: INK }}>
+              Bağlantı sorunu olabilir. Verilerin silinmesin diye bu kısımlarda yaptığın değişiklikler şimdilik kaydedilmiyor.
+            </div>
+            <button
+              onClick={() => verileriYukle(okumaSorunu)}
+              className="mt-1.5 px-3 py-1 rounded-full text-[10.5px]"
+              style={{ background: CORAL, color: "#fff", fontWeight: 700 }}
+            >
+              Tekrar dene
+            </button>
+          </div>
+        )}
+        {kayitSorunu && okumaSorunu.length === 0 && (
+          <div className="mx-4 mb-2 rounded-xl px-3 py-2" style={{ background: `${CORAL}12`, border: `1px solid ${CORAL}55` }}>
+            <div className="text-[10.5px]" style={{ color: CORAL, fontWeight: 700 }}>Son değişiklik henüz kaydedilemedi — otomatik tekrar deneniyor.</div>
+            <div className="text-[9.5px]" style={{ color: INK }}>Uygulamayı kapatmadan önce "yedekle"den bir yedek almanı öneririm.</div>
+          </div>
+        )}
+        <div className="flex items-center gap-3 mx-4 mt-1">
+          <button
+            onClick={() => setYedekAcik((v) => !v)}
+            className="text-[9.5px] underline"
+            style={{ color: GREEN }}
+          >
+            {yedekAcik ? "yedekleme panelini gizle" : "yedekle / geri yükle"}
+          </button>
+          <button
+            onClick={() => setTanilamaAcik((v) => !v)}
+            className="text-[9.5px] underline"
+            style={{ color: MUTED }}
+          >
+            {tanilamaAcik ? "teşhis bilgisini gizle" : "teşhis bilgisini göster"}
+          </button>
+        </div>
+
+        {yedekAcik && (
+          <div className="mx-4 mt-1.5 rounded-xl p-3 space-y-2.5" style={{ background: "#fff", border: `1px solid ${GREEN}33` }}>
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <span className="text-[10.5px]" style={{ color: INK, fontWeight: 700 }}>Yedek al</span>
+                <div className="flex items-center gap-1.5">
+                  <button onClick={yedekIndir} className="text-[10px] px-2 py-1 rounded-full" style={{ background: "#fff", color: GREEN, fontWeight: 700, border: `1px solid ${GREEN}55` }}>
+                    Dosya olarak kaydet
+                  </button>
+                  <button onClick={yedekKopyala} className="text-[10px] px-2 py-1 rounded-full" style={{ background: GREEN, color: "#fff", fontWeight: 700 }}>
+                    Kopyala
+                  </button>
+                </div>
+              </div>
+              <textarea
+                ref={yedekTextareaRef}
+                value={yedekJson}
+                onChange={() => { /* yedek metni değiştirilemez */ }}
+                inputMode="none"
+                autoCorrect="off"
+                autoCapitalize="off"
+                spellCheck={false}
+                onFocus={yedekMetniniSec}
+                className="w-full text-[9px] p-2 rounded-lg outline-none"
+                style={{ background: BG, color: MUTED, fontFamily: "'IBM Plex Mono', monospace", height: 60, resize: "none" }}
+              />
+              <div className="flex items-center justify-between gap-2 mt-1">
+                <p className="text-[9px]" style={{ color: MUTED }}>Bu metni kopyalayıp Notlar'a yapıştırırsan, depolama sorunu düzelene kadar listeni kaybetmezsin. ({(yedekJson.length / 1024).toFixed(0)} KB)</p>
+                <button onClick={yedekMetniniSec} className="text-[9.5px] px-2 py-1 rounded-full shrink-0" style={{ background: BG, color: INK, fontWeight: 700 }}>Tümünü seç</button>
+              </div>
+            </div>
+            <div>
+              <span className="text-[10.5px]" style={{ color: INK, fontWeight: 700 }}>Yedekten geri yükle</span>
+              <textarea
+                value={iceAktarMetni}
+                onChange={(e) => setIceAktarMetni(e.target.value)}
+                placeholder="Daha önce kopyaladığın yedek metnini buraya yapıştır"
+                className="w-full text-[9px] p-2 rounded-lg outline-none mt-1"
+                style={{ background: BG, color: INK, fontFamily: "'IBM Plex Mono', monospace", height: 50, resize: "none" }}
+              />
+              <input ref={yedekDosyaRef} type="file" accept=".json,.txt,application/json,text/plain" onChange={yedekDosyadanYukle} style={{ display: "none" }} />
+              <button
+                onClick={() => yedekDosyaRef.current && yedekDosyaRef.current.click()}
+                className="w-full mt-1.5 py-1.5 rounded-lg text-[10px]"
+                style={{ background: "#fff", color: CORAL, fontWeight: 700, border: `1px solid ${CORAL}66` }}
+              >
+                Yedek dosyası seç (.json / .txt)
+              </button>
+              <button
+                onClick={() => yedekIceAktar()}
+                disabled={!iceAktarMetni.trim()}
+                className="w-full mt-1.5 py-1.5 rounded-lg text-[10px]"
+                style={{ background: iceAktarMetni.trim() ? CORAL : "#D8DCD8", color: "#fff", fontWeight: 700 }}
+              >
+                İçe Aktar
+              </button>
+            </div>
+            {yedekMesaj && <p className="text-[9.5px]" style={{ color: GREEN, fontWeight: 600 }}>{yedekMesaj}</p>}
+          </div>
+        )}
+        {tanilamaAcik && (
+          <div className="mx-4 mt-1 rounded-xl p-2.5" style={{ background: "#fff", border: "1px solid #EEF0EC" }}>
+            <pre className="text-[9px] whitespace-pre-wrap" style={{ color: INK, fontFamily: "'IBM Plex Mono', monospace" }}>{tanilama}</pre>
+          </div>
+        )}
+
+        {/* Sekmeler */}
+        <div className="mx-4 mb-3 flex gap-1.5 p-1 rounded-xl" style={{ background: "#E8EAE5" }}>
+          <button
+            onClick={() => setMod("liste")}
+            className="flex-1 py-1.5 rounded-lg text-[12px] transition-colors"
+            style={{ background: mod === "liste" ? "#fff" : "transparent", color: mod === "liste" ? INK : MUTED, fontWeight: 700 }}
+          >
+            Liste
+          </button>
+          <button
+            onClick={() => setMod("gecmis")}
+            className="flex-1 py-1.5 rounded-lg text-[12px] flex items-center justify-center gap-1 transition-colors"
+            style={{ background: mod === "gecmis" ? "#fff" : "transparent", color: mod === "gecmis" ? INK : MUTED, fontWeight: 700 }}
+          >
+            <History size={12} /> Geçmiş {gecmisAlisverisler.length > 0 && `(${gecmisAlisverisler.length})`}
+          </button>
+          <button
+            onClick={() => setMod("puan")}
+            className="flex-1 py-1.5 rounded-lg text-[12px] flex items-center justify-center gap-1 transition-colors"
+            style={{ background: mod === "puan" ? "#fff" : "transparent", color: mod === "puan" ? INK : MUTED, fontWeight: 700 }}
+          >
+            💳 Puan
+          </button>
+        </div>
+
+        {mod === "liste" && <>
+        {/* Fiş tarama (sohbet üzerinden) */}
+        <button
+          onClick={() => setTaramaAcik((v) => !v)}
+          className="mx-4 mb-3 w-[calc(100%-2rem)] flex items-center justify-center gap-2 py-3 rounded-2xl"
+          style={{ background: PURPLE, color: "#fff", fontWeight: 700, fontSize: 13 }}
+        >
+          <Camera size={16} />
+          Fiş Fotoğrafından Ekle
+        </button>
+
+        {taramaAcik && (
+          <div className="mx-4 mb-3 rounded-2xl p-4" style={{ background: "#fff", boxShadow: "0 8px 24px -8px rgba(22,36,28,0.12)" }}>
+            {taramaSonuclari.length === 0 && (
+              <div>
+                <div className="rounded-xl p-3 mb-3" style={{ background: `${PURPLE}0C` }}>
+                  <p className="text-[11.5px] leading-relaxed" style={{ color: INK }}>
+                    <b>Nasıl çalışır:</b> Bu artifact kamerayı doğrudan açamıyor. Onun yerine:
+                  </p>
+                  <ol className="text-[11.5px] mt-1.5 space-y-1 pl-4" style={{ color: INK, listStyle: "decimal" }}>
+                    <li>Fişin fotoğrafını <b>bu sohbete</b> (Claude'a mesaj olarak) gönder</li>
+                    <li>Şunu yaz: <i>"bu fişteki ürünleri JSON olarak çıkar"</i></li>
+                    <li>Claude'un verdiği JSON metnini kopyala, aşağıya yapıştır</li>
+                  </ol>
+                </div>
+                <textarea
+                  value={fisMetni}
+                  onChange={(e) => setFisMetni(e.target.value)}
+                  placeholder='[{"ad":"Tavuk göğsü","fiyat":161.4,"birim":"gram","miktar":850,"kacTane":1}, ...]'
+                  className="w-full text-[10.5px] p-2.5 rounded-xl outline-none"
+                  style={{ background: BG, color: INK, fontFamily: "'IBM Plex Mono', monospace", height: 90, resize: "none" }}
+                />
+                {taramaHata && (
+                  <div className="flex items-start gap-2 mt-2">
+                    <AlertTriangle size={14} color={CORAL} className="shrink-0 mt-0.5" />
+                    <span className="text-[11px]" style={{ color: CORAL }}>{taramaHata}</span>
+                  </div>
+                )}
+                <div className="flex gap-2 mt-3">
+                  <button onClick={taramaKapat} className="flex-1 py-2.5 rounded-xl text-[12px]" style={{ background: BG, color: INK, fontWeight: 700 }}>Kapat</button>
+                  <button
+                    onClick={fisMetniAyristir}
+                    disabled={!fisMetni.trim()}
+                    className="flex-1 py-2.5 rounded-xl text-[12px]"
+                    style={{ background: fisMetni.trim() ? PURPLE : "#D8DCD8", color: "#fff", fontWeight: 700 }}
+                  >
+                    Ayrıştır
+                  </button>
+                </div>
+              </div>
+            )}
+            {taramaSonuclari.length > 0 && (
+              <div>
+                <div className="flex items-center justify-between mb-3">
+                  <span className="text-[12.5px]" style={{ fontWeight: 800, color: INK }}>Fişten {taramaSonuclari.length} ürün okundu</span>
+                  <span className="text-[10px]" style={{ color: MUTED }}>kontrol et, gerekirse düzelt</span>
+                </div>
+                <div className="space-y-2 max-h-[360px] overflow-y-auto">
+                  {taramaSonuclari.map((s) => (
+                    <div key={s.gid} className="rounded-xl p-2.5" style={{ background: s.dahil ? `${PURPLE}0A` : BG }}>
+                      <div className="flex items-center gap-2 mb-1.5">
+                        <input type="checkbox" checked={s.dahil} onChange={() => taramaDahilToggle(s.gid)} style={{ accentColor: PURPLE }} />
+                        <input
+                          value={s.ad}
+                          onChange={(e) => taramaAlanGuncelle(s.gid, "ad", e.target.value)}
+                          className="flex-1 text-[12.5px] bg-transparent outline-none"
+                          style={{ fontWeight: 700, color: INK }}
+                        />
+                      </div>
+                      <div className="flex items-center gap-1.5 pl-6">
+                        <select
+                          value={s.birim}
+                          onChange={(e) => taramaAlanGuncelle(s.gid, "birim", e.target.value)}
+                          className="text-[10px] rounded-lg px-1.5 py-1 outline-none"
+                          style={{ background: "#fff", color: INK }}
+                        >
+                          <option value="gram">gram</option>
+                          <option value="adet">adet</option>
+                        </select>
+                        <input
+                          value={s.fiyat}
+                          onChange={(e) => taramaAlanGuncelle(s.gid, "fiyat", parseFloat(e.target.value.replace(",", ".")) || 0)}
+                          placeholder="fiyat"
+                          className="w-16 text-[11px] rounded-lg px-1.5 py-1 outline-none"
+                          style={{ background: "#fff", color: INK, fontFamily: "'IBM Plex Mono', monospace" }}
+                        />
+                        <input
+                          value={s.miktar || ""}
+                          onChange={(e) => taramaAlanGuncelle(s.gid, "miktar", parseFloat(e.target.value.replace(",", ".")) || 0)}
+                          placeholder={s.birim === "gram" ? "gram?" : "adet?"}
+                          className="w-16 text-[11px] rounded-lg px-1.5 py-1 outline-none"
+                          style={{ background: "#fff", color: INK, fontFamily: "'IBM Plex Mono', monospace", outline: s.miktar > 0 ? "none" : `1px solid ${CORAL}` }}
+                        />
+                        <span className="text-[10px]" style={{ color: MUTED }}>× {s.kacTane}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <div className="flex gap-2 mt-3">
+                  <button onClick={taramaKapat} className="flex-1 py-2.5 rounded-xl text-[12px]" style={{ background: BG, color: INK, fontWeight: 700 }}>İptal</button>
+                  <button onClick={taramaListeyeEkle} className="flex-1 py-2.5 rounded-xl text-[12px]" style={{ background: PURPLE, color: "#fff", fontWeight: 700 }}>
+                    {taramaSonuclari.filter((s) => s.dahil).length} ürünü listeye ekle
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Input card */}
+        <div className="mx-4 rounded-3xl p-4" style={{ background: "#fff", boxShadow: "0 8px 24px -8px rgba(22,36,28,0.12)" }}>
+          {editingId && (
+            <div className="flex items-center justify-between mb-2.5 rounded-xl px-3 py-1.5" style={{ background: `${CORAL}15` }}>
+              <span className="text-[11.5px]" style={{ color: CORAL, fontWeight: 700 }}>Kayıt düzenleniyor</span>
+              <button onClick={formuTemizle} className="flex items-center gap-1 text-[11px]" style={{ color: CORAL, fontWeight: 700 }}>
+                <X size={12} /> Vazgeç
+              </button>
+            </div>
+          )}
+          <div className="relative mb-2.5">
+            <input
+              value={ad}
+              onChange={(e) => setAd(e.target.value)}
+              onFocus={() => setOneriGoster(true)}
+              onBlur={() => setTimeout(() => setOneriGoster(false), 150)}
+              placeholder="Ürün adı (opsiyonel)"
+              className="w-full text-[14px] py-2 px-3 rounded-xl outline-none"
+              style={{ background: BG, color: INK }}
+            />
+            {oneriGoster && oneriler.length > 0 && (
+              <div className="absolute left-0 right-0 mt-1 rounded-xl overflow-hidden z-10" style={{ background: "#fff", boxShadow: "0 8px 20px -6px rgba(22,36,28,0.25)" }}>
+                {oneriler.map((n) => {
+                  const kayit = tumUrunKayitlari[n.trim().toLocaleLowerCase("tr")];
+                  return (
+                    <button
+                      key={n}
+                      onMouseDown={() => oneriSec(n)}
+                      className="w-full flex items-center justify-between text-left px-3 py-2 text-[13px]"
+                      style={{ color: INK, borderBottom: "1px solid #EEF0EC" }}
+                    >
+                      <span>{n}</span>
+                      {kayit && (
+                        <span className="text-[10px] shrink-0 ml-2" style={{ color: MUTED, fontFamily: "'IBM Plex Mono', monospace" }}>
+                          ₺{paraFmt(kayit.fiyat)} / {kayit.birim === "gram" ? `${miktarFmt(kayit.miktar)}g` : `${miktarFmt(kayit.miktar)} adet`}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <input
+            value={marketAdi}
+            onChange={(e) => setMarketAdi(e.target.value)}
+            list="market-datalist"
+            placeholder="Market/mağaza adı (opsiyonel — örn. Gimat Gross)"
+            className="w-full text-[12.5px] py-1.5 px-3 rounded-xl outline-none mb-2.5"
+            style={{ background: BG, color: MUTED }}
+          />
+          <datalist id="market-datalist">
+            {tumMarketAdlari.map((m) => (
+              <option key={m} value={m} />
+            ))}
+          </datalist>
+
+          <div className="flex gap-2 mb-3">
+            {[
+              { key: "gram", label: "Gram ile", sub: "tavuk, meyve..." },
+              { key: "adet", label: "Adet ile", sub: "koli, paket..." },
+            ].map((b) => (
+              <button
+                key={b.key}
+                onClick={() => { setBirim(b.key); setGirisModu("toplam"); setKgFiyati(""); setFiyat(""); }}
+                className="flex-1 rounded-xl py-2 transition-all"
+                style={{
+                  background: birim === b.key ? GREEN : BG,
+                  color: birim === b.key ? "#fff" : INK,
+                }}
+              >
+                <div className="text-[12.5px]" style={{ fontWeight: 700 }}>{b.label}</div>
+                <div className="text-[10px]" style={{ color: birim === b.key ? "#ffffffb0" : MUTED }}>{b.sub}</div>
+              </button>
+            ))}
+          </div>
+
+          <div className="flex gap-2 mb-2">
+            {[
+              { key: "toplam", label: birim === "adet" ? "Hepsine ödediğim toplamı biliyorum" : "Toplam fiyatı biliyorum" },
+              { key: "birimFiyati", label: birim === "gram" ? "Kg fiyatını biliyorum" : "Bir paketin fiyatını biliyorum" },
+            ].map((m) => (
+              <button
+                key={m.key}
+                onClick={() => { setGirisModu(m.key); setFiyat(""); setKgFiyati(""); }}
+                className="flex-1 rounded-lg py-1.5 text-[10.5px]"
+                style={{
+                  background: girisModu === m.key ? `${GREEN}18` : BG,
+                  color: girisModu === m.key ? GREEN : MUTED,
+                  fontWeight: 700,
+                  border: girisModu === m.key ? `1px solid ${GREEN}55` : "1px solid transparent",
+                }}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex gap-2 mb-3">
+            <div className="flex-1">
+              {kgModuAktif ? (
+                <>
+                  <label className="text-[10px] pl-1" style={{ color: MUTED, fontWeight: 600 }}>KİLOGRAM FİYATI (₺/kg)</label>
+                  <input
+                    value={kgFiyati}
+                    onChange={(e) => setKgFiyati(e.target.value)}
+                    inputMode="decimal"
+                    placeholder="0,00"
+                    className="w-full text-[15px] py-2 px-3 rounded-xl outline-none mt-0.5"
+                    style={{ background: BG, color: INK, fontFamily: "'IBM Plex Mono', monospace" }}
+                  />
+                </>
+              ) : adetToplamModuAktif ? (
+                <>
+                  <label className="text-[10px] pl-1" style={{ color: MUTED, fontWeight: 600 }}>{birim === "adet" ? "HEPSİNE ÖDEDİĞİN (₺)" : "TOPLAM FİYAT (₺)"}</label>
+                  <input
+                    value={fiyat}
+                    onChange={(e) => setFiyat(e.target.value)}
+                    inputMode="decimal"
+                    placeholder={birim === "adet" ? "fişteki satır tutarı" : "hepsi için ödediğin toplam"}
+                    className="w-full text-[15px] py-2 px-3 rounded-xl outline-none mt-0.5"
+                    style={{ background: BG, color: INK, fontFamily: "'IBM Plex Mono', monospace" }}
+                  />
+                </>
+              ) : (
+                <>
+                  <label className="text-[10px] pl-1" style={{ color: MUTED, fontWeight: 600 }}>
+                    {birim === "adet" ? "BİR PAKETİN FİYATI (₺)" : "FİYAT (₺)"}
+                  </label>
+                  <input
+                    value={fiyat}
+                    onChange={(e) => setFiyat(e.target.value)}
+                    inputMode="decimal"
+                    placeholder="0,00"
+                    className="w-full text-[15px] py-2 px-3 rounded-xl outline-none mt-0.5"
+                    style={{ background: BG, color: INK, fontFamily: "'IBM Plex Mono', monospace" }}
+                  />
+                </>
+              )}
+            </div>
+            <div className="flex-1">
+              <label className="text-[10px] pl-1" style={{ color: MUTED, fontWeight: 600 }}>
+                {birim === "gram" ? "GRAMAJ (g)" : "KOLİDEKİ ADET"}
+              </label>
+              <input
+                value={miktar}
+                onChange={(e) => setMiktar(e.target.value)}
+                inputMode="decimal"
+                placeholder={birim === "gram" ? "0" : "6, 24..."}
+                className="w-full text-[15px] py-2 px-3 rounded-xl outline-none mt-0.5"
+                style={{ background: BG, color: INK, fontFamily: "'IBM Plex Mono', monospace" }}
+              />
+            </div>
+          </div>
+
+          {kgModuAktif && (
+            <div className="flex items-center justify-between rounded-xl px-3 py-2 mb-3" style={{ background: `${GREEN}0F` }}>
+              <span className="text-[11px]" style={{ color: GREEN, fontWeight: 600 }}>Hesaplanan toplam fiyat</span>
+              <span className="text-[13.5px]" style={{ fontWeight: 700, color: fiyatNum > 0 ? GREEN : MUTED, fontFamily: "'IBM Plex Mono', monospace" }}>
+                {fiyatNum > 0 ? `₺${paraFmt(fiyatNum)}` : "—"}
+              </span>
+            </div>
+          )}
+
+          {adetToplamModuAktif && (
+            <div className="flex items-center justify-between rounded-xl px-3 py-2 mb-3" style={{ background: `${GREEN}0F` }}>
+              <div>
+                <span className="text-[11px]" style={{ color: GREEN, fontWeight: 600 }}>Hesaplanan paket fiyatı</span>
+                {kacTane > 1 && girilenFiyatNum > 0 && (
+                  <div className="text-[9.5px]" style={{ color: MUTED }}>₺{paraFmt(girilenFiyatNum)}, {kacTane} pakete bölündü</div>
+                )}
+              </div>
+              <span className="text-[13.5px]" style={{ fontWeight: 700, color: fiyatNum > 0 ? GREEN : MUTED, fontFamily: "'IBM Plex Mono', monospace" }}>
+                {fiyatNum > 0 ? `₺${paraFmt(fiyatNum)} / paket` : "—"}
+              </span>
+            </div>
+          )}
+
+          <div className="flex items-center justify-between rounded-xl px-3 py-2 mb-3" style={{ background: kacTane === 0 ? `${CORAL}15` : BG }}>
+            <div>
+              <span className="text-[11.5px]" style={{ color: kacTane === 0 ? CORAL : MUTED, fontWeight: 600 }}>Kaç tane aldın?</span>
+              {kacTane === 0 && <div className="text-[9.5px]" style={{ color: CORAL }}>Almadın — sadece fiyat takibi, toplamı etkilemez</div>}
+            </div>
+            <div className="flex items-center gap-3">
+              <button onClick={() => setKacTane((n) => Math.max(0, n - 1))} className="w-6 h-6 rounded-full flex items-center justify-center" style={{ background: "#fff", color: INK }}>
+                <Minus size={12} />
+              </button>
+              <span className="text-[14px] w-4 text-center" style={{ fontWeight: 700, color: kacTane === 0 ? CORAL : INK, fontFamily: "'IBM Plex Mono', monospace" }}>{kacTane}</span>
+              <button onClick={() => setKacTane((n) => n + 1)} className="w-6 h-6 rounded-full flex items-center justify-center" style={{ background: GREEN, color: "#fff" }}>
+                <Plus size={12} />
+              </button>
+            </div>
+          </div>
+
+          {/* Live preview */}
+          <div className="rounded-xl px-3 py-2.5 mb-3" style={{ background: `${GREEN}0F` }}>
+            <div className="flex items-center justify-between">
+              <span className="text-[11px]" style={{ color: GREEN, fontWeight: 600 }}>
+                {birim === "gram" ? "Kilogram fiyatı" : "Birim (tane) fiyatı"}
+              </span>
+              <span className="text-[13.5px]" style={{ fontWeight: 700, color: birimFiyati ? GREEN : MUTED, fontFamily: "'IBM Plex Mono', monospace" }}>
+                {birimFiyati ? `₺${paraFmt(birimFiyati)} / ${birim === "gram" ? "kg" : "adet"}` : "—"}
+              </span>
+            </div>
+            {kacTane > 1 && satirToplami && (
+              <div className="flex items-center justify-between mt-1 pt-1" style={{ borderTop: `1px dashed ${GREEN}33` }}>
+                <span className="text-[11px]" style={{ color: GREEN, fontWeight: 600 }}>{kacTane} tane toplamı</span>
+                <span className="text-[13.5px]" style={{ fontWeight: 700, color: GREEN, fontFamily: "'IBM Plex Mono', monospace" }}>₺{paraFmt(satirToplami)}</span>
+              </div>
+            )}
+          </div>
+
+          <button
+            onClick={kaydet}
+            disabled={!gecerli}
+            className="w-full py-3 rounded-xl text-[13.5px] transition-opacity flex items-center justify-center gap-1.5"
+            style={{ background: gecerli ? (editingId ? CORAL : INK) : "#D8DCD8", color: "#fff", fontWeight: 700, opacity: gecerli ? 1 : 0.6 }}
+          >
+            {editingId ? <><Check size={15} /> Değişikliği kaydet</> : <><Plus size={15} /> Listeye ekle</>}
+          </button>
+        </div>
+
+        {/* Search */}
+        {urunler.length > 0 && (
+          <div className="mx-4 mt-4 relative">
+            <Search size={14} color={MUTED} className="absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              value={arama}
+              onChange={(e) => setArama(e.target.value)}
+              placeholder="Listede ara..."
+              className="w-full text-[13px] py-2.5 pl-9 pr-8 rounded-xl outline-none"
+              style={{ background: "#fff", color: INK, boxShadow: "0 4px 14px -6px rgba(22,36,28,0.10)" }}
+            />
+            {arama && (
+              <button onClick={() => setArama("")} className="absolute right-3 top-1/2 -translate-y-1/2" aria-label="Aramayı temizle">
+                <X size={14} color={MUTED} />
+              </button>
+            )}
+          </div>
+        )}
+
+        {toplamBaskasi > 0 && (
+          <button
+            onClick={() => setBaskaListesiAcik((v) => !v)}
+            className="mx-4 mt-2.5 w-[calc(100%-2rem)] flex items-center justify-between rounded-xl px-3.5 py-2.5"
+            style={{ background: `${PURPLE}12`, border: `1px solid ${PURPLE}30` }}
+          >
+            <div className="flex items-center gap-1.5">
+              <User size={13} color={PURPLE} />
+              <span className="text-[11.5px]" style={{ color: PURPLE, fontWeight: 700 }}>
+                Başkaları için ({baskasiBirimSayisi} adet · ₺{paraFmt(toplamBaskasi)})
+              </span>
+            </div>
+            <span className="text-[10px]" style={{ color: PURPLE }}>{baskaListesiAcik ? "gizle" : "göster"}</span>
+          </button>
+        )}
+
+        {baskaListesiAcik && (
+          <div className="mx-4 mt-2 rounded-2xl overflow-hidden" style={{ background: "#fff", boxShadow: "0 8px 24px -8px rgba(22,36,28,0.10)" }}>
+            {Object.entries(baskaGruplari).map(([kisi, urunlerListesi], gi) => {
+              const grupToplami = urunlerListesi.reduce((acc, u) => acc + u.fiyat * u.baskasiAdet, 0);
+              return (
+                <div key={kisi} style={{ borderTop: gi > 0 ? "1px solid #EEF0EC" : "none" }}>
+                  <div className="flex items-center justify-between px-4 pt-3 pb-1.5">
+                    <span className="text-[11.5px]" style={{ color: PURPLE, fontWeight: 800 }}>{kisi}</span>
+                    <span className="text-[11.5px]" style={{ color: PURPLE, fontWeight: 800, fontFamily: "'IBM Plex Mono', monospace" }}>₺{paraFmt(grupToplami)}</span>
+                  </div>
+                  {urunlerListesi.map((u) => (
+                    <div key={u.id} className="flex items-center justify-between px-4 py-1.5">
+                      <span className="text-[11.5px]" style={{ color: INK }}>
+                        {u.ad} {u.kacTane > 1 ? `(${u.baskasiAdet}/${u.kacTane})` : ""}
+                      </span>
+                      <span className="text-[11px]" style={{ color: MUTED, fontFamily: "'IBM Plex Mono', monospace" }}>₺{paraFmt(u.fiyat * u.baskasiAdet)}</span>
+                    </div>
+                  ))}
+                  <div className="pb-2" />
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* List */}
+        {gosterilecekUrunler.length > 0 ? (
+          <div className="mx-4 mt-3 rounded-3xl overflow-hidden" style={{ background: "#fff", boxShadow: "0 8px 24px -8px rgba(22,36,28,0.10)" }}>
+            {gosterilecekUrunler.map((u) => {
+              const i = urunler.findIndex((x) => x.id === u.id);
+              return (
+              <div
+                key={u.id}
+                className="flex items-start gap-3 px-4 py-3 group"
+                style={{
+                  borderBottom: u.id !== gosterilecekUrunler[gosterilecekUrunler.length - 1].id ? "1px solid #EEF0EC" : "none",
+                  background: editingId === u.id ? `${CORAL}0C` : u.baskasiAdet > 0 ? `${PURPLE}12` : "transparent",
+                }}
+              >
+                <button onClick={() => baskasiArttir(u.id)} className="shrink-0 mt-0.5" aria-label="Başkası için ayır">
+                  <div
+                    className="w-6 h-6 rounded-full flex items-center justify-center transition-colors"
+                    style={{ background: u.baskasiAdet > 0 ? PURPLE : BG }}
+                  >
+                    {u.baskasiAdet > 0 ? (
+                      u.kacTane > 1 ? (
+                        <span className="text-[8px]" style={{ color: "#fff", fontWeight: 800 }}>{u.baskasiAdet}/{u.kacTane}</span>
+                      ) : (
+                        <User size={12} color="#fff" />
+                      )
+                    ) : (
+                      <User size={12} color={MUTED} />
+                    )}
+                  </div>
+                </button>
+                <div className="flex-1 min-w-0 pt-0.5" onClick={() => duzenle(u)}>
+                  <div className="text-[12px] leading-snug flex flex-wrap items-center gap-1" style={{ fontWeight: 700, color: u.baskasiAdet > 0 ? PURPLE : INK, wordBreak: "break-word" }}>
+                    <span>{u.ad}</span>
+                    {u.kacTane === 0 && (
+                      <span className="text-[9px] px-1.5 py-0.5 rounded-full" style={{ background: `${CORAL}18`, color: CORAL, fontWeight: 700 }}>almadım, fiyat takibi</span>
+                    )}
+                    {u.kacTane > 1 && (
+                      <span className="text-[9px] px-1.5 py-0.5 rounded-full" style={{ background: `${CORAL}18`, color: CORAL, fontWeight: 700 }}>×{u.kacTane}</span>
+                    )}
+                    {u.baskasiAdet > 0 && (
+                      <span className="text-[9px] px-1.5 py-0.5 rounded-full" style={{ background: `${PURPLE}18`, color: PURPLE, fontWeight: 700 }}>
+                        {u.kacTane > 1 ? `${u.baskasiAdet}/${u.kacTane}` : ""}{u.kimIcin ? ` ${u.kimIcin} için` : " başkası için"}
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[10px] mt-0.5" style={{ color: MUTED }}>
+                    {u.birim === "gram"
+                      ? `${miktarFmt(u.miktar)} g · ₺${paraFmt(u.birimFiyati)}/kg`
+                      : `${miktarFmt(u.miktar)} adet/koli · ₺${paraFmt(u.birimFiyati)}/adet`}
+                    {u.marketAdi && ` · ${u.marketAdi}`}
+                  </div>
+                  {u.baskasiAdet > 0 && (
+                    <input
+                      value={u.kimIcin || ""}
+                      onChange={(e) => kimIcinGuncelle(u.id, e.target.value)}
+                      onClick={(e) => e.stopPropagation()}
+                      placeholder="kimin için? (isim yaz)"
+                      className="text-[10px] mt-1 px-2 py-1 rounded-lg outline-none w-full"
+                      style={{ background: `${PURPLE}0F`, color: PURPLE }}
+                    />
+                  )}
+                </div>
+                <span className="text-[13px] shrink-0 mt-0.5" style={{ fontWeight: 700, color: u.baskasiAdet > 0 ? PURPLE : INK, fontFamily: "'IBM Plex Mono', monospace" }}>₺{paraFmt(u.satirToplami)}</span>
+                <div className="flex flex-col shrink-0">
+                  <button onClick={() => yukariTasi(i)} disabled={i === 0} className="opacity-40 hover:opacity-100 transition-opacity disabled:opacity-10" aria-label="Yukarı taşı">
+                    <ChevronUp size={13} color={INK} />
+                  </button>
+                  <button onClick={() => asagiTasi(i)} disabled={i === urunler.length - 1} className="opacity-40 hover:opacity-100 transition-opacity disabled:opacity-10" aria-label="Aşağı taşı">
+                    <ChevronDown size={13} color={INK} />
+                  </button>
+                </div>
+                <div className="flex flex-col shrink-0 gap-1.5 mt-0.5">
+                  <button onClick={() => duzenle(u)} className="opacity-40 hover:opacity-100 transition-opacity" aria-label="Düzenle">
+                    <Pencil size={12} color={GREEN} />
+                  </button>
+                  <button onClick={() => sil(u.id)} className="opacity-40 hover:opacity-100 transition-opacity" aria-label="Sil">
+                    <Trash2 size={13} color={INK} />
+                  </button>
+                </div>
+              </div>
+              );
+            })}
+          </div>
+        ) : urunler.length > 0 ? (
+          <div className="mx-4 mt-6 flex flex-col items-center py-8 text-center">
+            <Search size={26} color={MUTED} strokeWidth={1.5} />
+            <p className="text-[12.5px] mt-2" style={{ color: MUTED }}>"{arama}" ile eşleşen ürün yok.</p>
+          </div>
+        ) : (
+          <div className="mx-4 mt-6 flex flex-col items-center py-8 text-center">
+            <Carrot size={26} color={MUTED} strokeWidth={1.5} />
+            <p className="text-[12.5px] mt-2" style={{ color: MUTED }}>Henüz ürün eklemedin.<br/>İlk ürününü yukarıdan ekle.</p>
+          </div>
+        )}
+
+        {urunler.length > 0 && (
+          <div className="mx-4 mt-3">
+            {!kaydetPaneliAcik ? (
+              <button
+                onClick={kaydetPaneliniAc}
+                className="w-full flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-[12px]"
+                style={{ background: "#fff", color: GREEN, fontWeight: 700, border: `1px solid ${GREEN}33` }}
+              >
+                <Save size={13} /> Alışverişi Bitir ve Kaydet
+              </button>
+            ) : (
+              <div className="rounded-xl p-3" style={{ background: "#fff", border: `1px solid ${GREEN}33` }}>
+                <span className="text-[10.5px]" style={{ color: MUTED, fontWeight: 600 }}>Alışveriş tarihi</span>
+                <input
+                  type="date"
+                  value={kaydetTarih}
+                  max={yerelGunAnahtari(new Date())}
+                  onChange={(e) => setKaydetTarih(e.target.value)}
+                  className="w-full text-[13px] py-2 px-3 rounded-lg outline-none mt-1"
+                  style={{ background: BG, color: INK, fontFamily: "inherit" }}
+                />
+                <span className="text-[10.5px] mt-2 block" style={{ color: MUTED, fontWeight: 600 }}>Market / mağaza adı</span>
+                <input
+                  value={kaydetMarket}
+                  onChange={(e) => setKaydetMarket(e.target.value)}
+                  list="kaydet-market-listesi"
+                  autoComplete="off"
+                  placeholder="opsiyonel — örn. Gimat Gross"
+                  className="w-full text-[13px] py-2 px-3 rounded-lg outline-none mt-1"
+                  style={{ background: BG, color: INK }}
+                />
+                <datalist id="kaydet-market-listesi">
+                  {tumMarketAdlari.map((m) => <option key={m} value={m} />)}
+                </datalist>
+                <div className="mt-2 px-2.5 py-2 rounded-lg" style={{ background: BG }}>
+                  <div className="text-[9.5px]" style={{ color: MUTED, fontWeight: 600 }}>Kaydedilecek ad</div>
+                  <div className="text-[13px] mt-0.5" style={{ color: INK, fontWeight: 700 }}>{kayitIsmiOlustur(kaydetTarih, kaydetMarket)}</div>
+                </div>
+                <span className="text-[10.5px] mt-2 block" style={{ color: MUTED, fontWeight: 600 }}>Kategori</span>
+                <div className="flex flex-wrap gap-1.5 mt-1">
+                  {tumKategoriler.map((k) => (
+                    <button
+                      key={k}
+                      onClick={() => setAktifKategori(k)}
+                      className="px-2.5 py-1 rounded-full text-[10.5px]"
+                      style={{
+                        background: aktifKategori === k ? GREEN : BG,
+                        color: aktifKategori === k ? "#fff" : INK,
+                        fontWeight: 700,
+                      }}
+                    >
+                      {k}
+                    </button>
+                  ))}
+                </div>
+                <input
+                  value={aktifKategori}
+                  onChange={(e) => setAktifKategori(e.target.value)}
+                  placeholder="ya da yeni bir kategori yaz"
+                  className="w-full text-[11.5px] py-1.5 px-3 rounded-lg outline-none mt-1.5"
+                  style={{ background: BG, color: INK }}
+                />
+                <div className="flex gap-2 mt-2">
+                  <button onClick={() => setKaydetPaneliAcik(false)} className="flex-1 py-2 rounded-lg text-[11.5px]" style={{ background: BG, color: MUTED, fontWeight: 700 }}>
+                    Vazgeç
+                  </button>
+                  <button onClick={alisverisiKaydet} className="flex-1 py-2 rounded-lg text-[11.5px]" style={{ background: GREEN, color: "#fff", fontWeight: 700 }}>
+                    Kaydet ve Yeni Listeye Başla
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+        </>}
+
+        {mod === "gecmis" && (
+          <div className="mx-4">
+            {Object.keys(urunFiyatGruplari).length > 0 && (
+              <div className="mb-4">
+                <h2 className="text-[12.5px] mb-2 px-0.5" style={{ fontWeight: 800, color: INK }}>Fiyat Karşılaştırması</h2>
+                <div className="relative mb-3">
+                  <Search size={14} color={MUTED} className="absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    value={karsilastirmaArama}
+                    onChange={(e) => setKarsilastirmaArama(e.target.value)}
+                    placeholder="Ürün ara: geçmiş fiyatları ve marketleri gör..."
+                    className="w-full text-[13px] py-2.5 pl-9 pr-8 rounded-xl outline-none"
+                    style={{ background: "#fff", color: INK, boxShadow: "0 4px 14px -6px rgba(22,36,28,0.1)" }}
+                  />
+                  {karsilastirmaArama && (
+                    <button onClick={() => setKarsilastirmaArama("")} className="absolute right-3 top-1/2 -translate-y-1/2" aria-label="Aramayı temizle">
+                      <X size={14} color={MUTED} />
+                    </button>
+                  )}
+                </div>
+
+                {karsilastirmaArama.trim() ? (
+                  karsilastirmaAramaSonucu.length > 0 ? (
+                    <div className="rounded-2xl overflow-hidden" style={{ background: "#fff", boxShadow: "0 8px 24px -8px rgba(22,36,28,0.10)" }}>
+                      {karsilastirmaAramaSonucu.map((sonuc, idx) => (
+                        <div key={sonuc.ad + idx} style={{ borderBottom: idx !== karsilastirmaAramaSonucu.length - 1 ? "1px solid #EEF0EC" : "none" }}>
+                          <div className="px-4 pt-3 pb-1.5">
+                            <span className="text-[12.5px]" style={{ fontWeight: 800, color: INK }}>{sonuc.ad}</span>
+                            <span className="text-[10px] ml-1.5" style={{ color: MUTED }}>{sonuc.kayitlar.length} kayıt</span>
+                          </div>
+                          <div className="pb-2">
+                            {sonuc.kayitlar.map((kay, i) => (
+                              <button
+                                key={i}
+                                onClick={() => kayittanDuzenlemeyeGit(kay)}
+                                className="w-full flex items-center justify-between px-4 py-1.5"
+                                style={{ background: "none", border: "none", cursor: "pointer", textAlign: "left" }}
+                              >
+                                <span className="text-[11px]" style={{ color: MUTED }}>
+                                  {new Date(kay.tarih).toLocaleDateString("tr-TR", { day: "2-digit", month: "short", year: "numeric" })}
+                                  {kay.marketAdi ? ` · ${kay.marketAdi}` : ""}
+                                </span>
+                                <span className="text-[11.5px]" style={{ fontWeight: 700, color: INK, fontFamily: "'IBM Plex Mono', monospace" }}>
+                                  ₺{paraFmt(kay.birimFiyati)}/{kay.birim === "gram" ? "kg" : "adet"}
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="text-center py-6" style={{ color: MUTED }}>
+                      <p className="text-[12px]">"{karsilastirmaArama}" ile eşleşen ürün bulunamadı.</p>
+                    </div>
+                  )
+                ) : fiyatKarsilastirma.length > 0 ? (
+                <div className="rounded-2xl overflow-hidden" style={{ background: "#fff", boxShadow: "0 8px 24px -8px rgba(22,36,28,0.10)" }}>
+                  {fiyatKarsilastirma.map((k, idx) => {
+                    const arttiMi = k.fark > 0.005;
+                    const azaldiMi = k.fark < -0.005;
+                    const renk = arttiMi ? "#D14D3C" : azaldiMi ? GREEN : MUTED;
+                    const acik = acikKarsilastirma === k.ad;
+                    return (
+                      <div key={k.ad + idx} style={{ borderBottom: idx !== fiyatKarsilastirma.length - 1 ? "1px solid #EEF0EC" : "none" }}>
+                        <button
+                          onClick={() => setAcikKarsilastirma(acik ? null : k.ad)}
+                          className="w-full flex items-center justify-between px-4 py-2.5"
+                        >
+                          <div className="min-w-0 flex-1 text-left">
+                            <div className="text-[12px] truncate" style={{ fontWeight: 700, color: INK }}>{k.ad}</div>
+                            <div className="text-[10px]" style={{ color: MUTED }}>
+                              ₺{paraFmt(k.onceki.birimFiyati)}{k.onceki.marketAdi ? ` (${k.onceki.marketAdi})` : ""} → ₺{paraFmt(k.sonraki.birimFiyati)}{k.sonraki.marketAdi ? ` (${k.sonraki.marketAdi})` : ""} <span>/{k.birim === "gram" ? "kg" : "adet"}</span>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <div className="flex items-center gap-1" style={{ color: renk }}>
+                              {arttiMi ? <TrendingUp size={13} /> : azaldiMi ? <TrendingDown size={13} /> : <MinusFlat size={13} />}
+                              <span className="text-[12px]" style={{ fontWeight: 800, fontFamily: "'IBM Plex Mono', monospace" }}>
+                                {arttiMi ? "+" : ""}{paraFmt(k.yuzde)}%
+                              </span>
+                            </div>
+                            <ChevronRight size={13} color={MUTED} style={{ transform: acik ? "rotate(90deg)" : "none", transition: "transform 0.15s" }} />
+                          </div>
+                        </button>
+                        {acik && (
+                          <div className="px-4 pb-3">
+                            <div className="text-[9px] mb-1.5" style={{ color: MUTED, fontWeight: 700 }}>TÜM GEÇMİŞ ({k.tumKayitlar.length} kayıt) — düzenlemek için birine dokun</div>
+                            <div className="rounded-lg overflow-hidden" style={{ background: BG }}>
+                              {k.tumKayitlar.map((kay, i) => (
+                                <button
+                                  key={i}
+                                  onClick={() => kayittanDuzenlemeyeGit(kay)}
+                                  className="w-full flex items-center justify-between px-2.5 py-1.5 text-left"
+                                  style={{ borderBottom: i !== k.tumKayitlar.length - 1 ? "1px solid #E4E7E1" : "none", background: "none", border: "none", cursor: "pointer" }}
+                                >
+                                  <div className="min-w-0">
+                                    <div className="text-[10.5px]" style={{ color: INK, fontWeight: 600 }}>
+                                      {new Date(kay.tarih).toLocaleDateString("tr-TR", { day: "2-digit", month: "short", year: "numeric" })}
+                                    </div>
+                                    <div className="text-[9px] truncate" style={{ color: MUTED }}>
+                                      {kay.alisverisIsim}{kay.marketAdi ? ` · ${kay.marketAdi}` : ""}
+                                    </div>
+                                  </div>
+                                  <div className="flex items-center gap-1.5 shrink-0">
+                                    <span className="text-[11px]" style={{ fontWeight: 700, color: INK, fontFamily: "'IBM Plex Mono', monospace" }}>
+                                      ₺{paraFmt(kay.birimFiyati)}/{kay.birim === "gram" ? "kg" : "adet"}
+                                    </span>
+                                    <Pencil size={11} color={GREEN} />
+                                  </div>
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+                ) : null}
+              </div>
+            )}
+
+            <div className="flex items-center justify-between mb-2 px-0.5">
+              <h2 className="text-[12.5px]" style={{ fontWeight: 800, color: INK }}>Kayıtlı Alışverişler</h2>
+              {gecmisAlisverisler.length > 1 && (
+                <div className="flex rounded-lg overflow-hidden" style={{ border: `1px solid ${GREEN}33` }}>
+                  <button
+                    onClick={() => setArsivSiralamaTuru("tarih")}
+                    className="px-2 py-1 text-[9.5px]"
+                    style={{ background: arsivSiralamaTuru === "tarih" ? GREEN : "#fff", color: arsivSiralamaTuru === "tarih" ? "#fff" : GREEN, fontWeight: 700 }}
+                  >
+                    Tarihe Göre
+                  </button>
+                  <button
+                    onClick={() => setArsivSiralamaTuru("az")}
+                    className="px-2 py-1 text-[9.5px]"
+                    style={{ background: arsivSiralamaTuru === "az" ? GREEN : "#fff", color: arsivSiralamaTuru === "az" ? "#fff" : GREEN, fontWeight: 700 }}
+                  >
+                    A-Z
+                  </button>
+                </div>
+              )}
+            </div>
+            {gecmisAlisverisler.length === 0 ? (
+              <div className="flex flex-col items-center py-8 text-center">
+                <History size={26} color={MUTED} strokeWidth={1.5} />
+                <p className="text-[12.5px] mt-2" style={{ color: MUTED }}>Henüz kaydedilmiş alışveriş yok.<br/>Liste sekmesinde "Alışverişi Bitir ve Kaydet" ile başla.</p>
+              </div>
+            ) : (
+              <div className="rounded-2xl overflow-hidden mb-6" style={{ background: "#fff", boxShadow: "0 8px 24px -8px rgba(22,36,28,0.10)" }}>
+                {gecmisAlisverislerSirali.map((a, idx) => {
+                  const acik = acikAlisveris === a.id;
+                  const trToplam = a.urunler.reduce((acc, u) => acc + u.satirToplami, 0);
+                  return (
+                    <div key={a.id} id={`arsiv-kayit-${a.id}`} style={{ borderBottom: idx !== gecmisAlisverislerSirali.length - 1 ? "1px solid #EEF0EC" : "none" }}>
+                      <div className="w-full flex items-center justify-between px-4 py-3">
+                        {arsivIsimDuzenle === a.id ? (
+                          // Düzenleme kutusu bir butonun içinde olmamalı (bazı tarayıcılarda yazılamıyor / boşluk tuşu butonu tetikliyor)
+                          <div className="text-left min-w-0 flex-1">
+                            <input
+                              autoFocus
+                              defaultValue={a.isim}
+                              enterKeyHint="done"
+                              onBlur={(e) => { arsivIsimGuncelle(a.id, e.target.value); setArsivIsimDuzenle(null); }}
+                              onKeyDown={(e) => { if (e.key === "Enter") e.target.blur(); }}
+                              className="text-[12.5px] w-full outline-none rounded-lg px-2 py-1"
+                              style={{ fontWeight: 700, color: INK, background: BG }}
+                            />
+                            <div className="text-[10px]" style={{ color: MUTED }}>
+                              {a.urunler.length} kalem
+                              {a.kategori && ` · ${a.kategori}`}
+                            </div>
+                          </div>
+                        ) : (
+                          <button onClick={() => setAcikAlisveris(acik ? null : a.id)} className="text-left min-w-0 flex-1">
+                            <div className="text-[12.5px] truncate" style={{ fontWeight: 700, color: INK }}>{a.isim}</div>
+                            <div className="text-[10px]" style={{ color: MUTED }}>
+                              {a.urunler.length} kalem
+                              {a.kategori && ` · ${a.kategori}`}
+                            </div>
+                          </button>
+                        )}
+                        <div className="flex items-center gap-2 shrink-0">
+                          {acik && arsivIsimDuzenle !== a.id && (
+                            <button onClick={(e) => { e.stopPropagation(); setArsivIsimDuzenle(a.id); }} aria-label="İsmi düzenle">
+                              <Pencil size={12} color={GREEN} />
+                            </button>
+                          )}
+                          <span className="text-[13px]" style={{ fontWeight: 800, color: INK, fontFamily: "'IBM Plex Mono', monospace" }}>₺{paraFmt(trToplam)}</span>
+                          <button onClick={() => setAcikAlisveris(acik ? null : a.id)} aria-label="Aç/Kapat">
+                            <ChevronRight size={14} color={MUTED} style={{ transform: acik ? "rotate(90deg)" : "none", transition: "transform 0.15s" }} />
+                          </button>
+                        </div>
+                      </div>
+                      {acik && (
+                        <div className="px-4 pb-3">
+                          <div className="flex items-center gap-1.5 flex-wrap pb-2 mb-1" style={{ borderBottom: "1px solid #F3F4F1" }}>
+                            <span className="text-[9px]" style={{ color: MUTED, fontWeight: 600 }}>KATEGORİ:</span>
+                            {["Tümü", ...tumKategoriler].filter((k) => k !== "Tümü").map((k) => (
+                              <button
+                                key={k}
+                                onClick={() => arsivKategoriGuncelle(a.id, k)}
+                                className="px-2 py-0.5 rounded-full text-[9.5px]"
+                                style={{ background: (a.kategori || "Market") === k ? GREEN : BG, color: (a.kategori || "Market") === k ? "#fff" : INK, fontWeight: 700 }}
+                              >
+                                {k}
+                              </button>
+                            ))}
+                          </div>
+                          {(() => {
+                            const buAlisverisBaska = {};
+                            a.urunler.forEach((u) => {
+                              if ((u.baskasiAdet || 0) > 0) {
+                                const kisi = (u.kimIcin || "").trim() || "İsim belirtilmedi";
+                                if (!buAlisverisBaska[kisi]) buAlisverisBaska[kisi] = 0;
+                                buAlisverisBaska[kisi] += u.fiyat * u.baskasiAdet;
+                              }
+                            });
+                            const girdiler = Object.entries(buAlisverisBaska);
+                            if (girdiler.length === 0) return null;
+                            return (
+                              <div className="rounded-lg p-2 mb-2" style={{ background: `${PURPLE}0A` }}>
+                                <div className="text-[9px] mb-1" style={{ color: PURPLE, fontWeight: 700 }}>BU ALIŞVERİŞTE BAŞKASI İÇİN</div>
+                                {girdiler.map(([kisi, tutar]) => (
+                                  <div key={kisi} className="flex items-center justify-between">
+                                    <span className="text-[10.5px]" style={{ color: INK }}>{kisi}</span>
+                                    <span className="text-[10.5px]" style={{ color: PURPLE, fontWeight: 700, fontFamily: "'IBM Plex Mono', monospace" }}>₺{paraFmt(tutar)}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            );
+                          })()}
+                          <div className="flex items-center justify-between mb-1.5">
+                            <span className="text-[9px]" style={{ color: MUTED, fontWeight: 600 }}>ÜRÜNLER</span>
+                            <button
+                              onClick={() => setIcerikSiralamaAZ((prev) => ({ ...prev, [a.id]: !prev[a.id] }))}
+                              className="flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px]"
+                              style={{ background: icerikSiralamaAZ[a.id] ? GREEN : BG, color: icerikSiralamaAZ[a.id] ? "#fff" : GREEN, fontWeight: 700 }}
+                            >
+                              <ArrowDownAZ size={10} /> A-Z
+                            </button>
+                          </div>
+                          {(icerikSiralamaAZ[a.id] ? [...a.urunler].sort((x, y) => x.ad.localeCompare(y.ad, "tr")) : a.urunler).map((u) => {
+                            const dzn = arsivDraft && arsivDraft.arsivId === a.id && arsivDraft.urunId === u.id;
+                            return (
+                              <div key={u.id} className="py-1.5" style={{ borderTop: "1px solid #F3F4F1" }}>
+                                {dzn ? (
+                                  <div className="rounded-xl p-2.5 my-1" style={{ background: `${CORAL}0C` }}>
+                                    <input
+                                      value={arsivDraft.ad}
+                                      onChange={(e) => setArsivDraft((p) => ({ ...p, ad: e.target.value }))}
+                                      placeholder="Ürün adı"
+                                      className="w-full text-[12px] mb-1.5 px-2 py-1.5 rounded-lg outline-none"
+                                      style={{ background: "#fff", color: INK, fontWeight: 700 }}
+                                    />
+                                    {renderArsivFiyatAlanlari()}
+                                    <div className="flex items-center gap-1.5 mt-1.5">
+                                      <span className="text-[10px] shrink-0" style={{ color: MUTED }}>Başkası için:</span>
+                                      <button
+                                        onClick={() => setArsivDraft((p) => ({ ...p, baskasiAdet: Math.max(0, (Number(p.baskasiAdet) || 0) - 1) }))}
+                                        className="w-5 h-5 rounded-full flex items-center justify-center shrink-0"
+                                        style={{ background: "#fff", color: INK }}
+                                      >
+                                        <Minus size={10} />
+                                      </button>
+                                      <span className="text-[11px] w-4 text-center shrink-0" style={{ fontWeight: 700, color: PURPLE, fontFamily: "'IBM Plex Mono', monospace" }}>
+                                        {arsivDraft.baskasiAdet || 0}
+                                      </span>
+                                      <button
+                                        onClick={() => setArsivDraft((p) => ({ ...p, baskasiAdet: Math.min(kacTaneOku(p.kacTane), (Number(p.baskasiAdet) || 0) + 1) }))}
+                                        className="w-5 h-5 rounded-full flex items-center justify-center shrink-0"
+                                        style={{ background: PURPLE, color: "#fff" }}
+                                      >
+                                        <Plus size={10} />
+                                      </button>
+                                      {arsivDraft.baskasiAdet > 0 && (
+                                        <input
+                                          value={arsivDraft.kimIcin}
+                                          onChange={(e) => setArsivDraft((p) => ({ ...p, kimIcin: e.target.value }))}
+                                          placeholder="kimin için?"
+                                          className="flex-1 min-w-0 text-[10.5px] rounded-lg px-2 py-1 outline-none"
+                                          style={{ background: "#fff", color: PURPLE }}
+                                        />
+                                      )}
+                                    </div>
+                                    <div className="flex gap-2 mt-2">
+                                      <button onClick={arsivDraftIptal} className="flex-1 py-1.5 rounded-lg text-[11px]" style={{ background: "#fff", color: MUTED, fontWeight: 700 }}>Vazgeç</button>
+                                      <button onClick={arsivDraftKaydet} className="flex-1 py-1.5 rounded-lg text-[11px]" style={{ background: CORAL, color: "#fff", fontWeight: 700 }}>Kaydet</button>
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <div className="flex items-start justify-between">
+                                    <div className="min-w-0 pr-2">
+                                      <div className="text-[11px] truncate flex items-center gap-1" style={{ color: u.baskasiAdet > 0 ? PURPLE : INK, fontWeight: 600 }}>
+                                        {u.ad}
+                                        {u.baskasiAdet > 0 && (
+                                          <span className="text-[8.5px] px-1.5 py-0.5 rounded-full shrink-0" style={{ background: `${PURPLE}18`, color: PURPLE, fontWeight: 700 }}>
+                                            {u.kimIcin ? `${u.kimIcin} için` : "başkası için"}
+                                          </span>
+                                        )}
+                                      </div>
+                                      <div className="text-[9.5px]" style={{ color: MUTED }}>
+                                        {u.birim === "gram"
+                                          ? `${miktarFmt(u.miktar)} g · ₺${paraFmt(u.birimFiyati)}/kg`
+                                          : `${miktarFmt(u.miktar)} adet/koli · ₺${paraFmt(u.birimFiyati)}/adet`}
+                                        {u.marketAdi ? ` · ${u.marketAdi}` : ""}
+                                      </div>
+                                    </div>
+                                    <div className="flex items-center gap-2 shrink-0 mt-0.5">
+                                      <span className="text-[10.5px]" style={{ color: MUTED, fontFamily: "'IBM Plex Mono', monospace" }}>₺{paraFmt(u.satirToplami)}</span>
+                                      <button onClick={() => arsivDuzenlemeyeBasla(a.id, u)} aria-label="Düzenle"><Pencil size={11} color={GREEN} /></button>
+                                      <button onClick={() => arsivUrunSil(a.id, u.id)} aria-label="Sil"><Trash2 size={12} color={MUTED} /></button>
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+
+                          {arsivDraft && arsivDraft.arsivId === a.id && arsivDraft.urunId === null ? (
+                            <div className="rounded-xl p-2.5 my-1" style={{ background: `${GREEN}0C` }}>
+                              <input
+                                autoFocus
+                                value={arsivDraft.ad}
+                                onChange={(e) => setArsivDraft((p) => ({ ...p, ad: e.target.value }))}
+                                placeholder="Ürün adı"
+                                className="w-full text-[12px] mb-1.5 px-2 py-1.5 rounded-lg outline-none"
+                                style={{ background: "#fff", color: INK, fontWeight: 700 }}
+                              />
+                              {renderArsivFiyatAlanlari()}
+                              <div className="flex items-center gap-1.5 mt-1.5">
+                                <span className="text-[10px] shrink-0" style={{ color: MUTED }}>Başkası için:</span>
+                                <button
+                                  onClick={() => setArsivDraft((p) => ({ ...p, baskasiAdet: Math.max(0, (Number(p.baskasiAdet) || 0) - 1) }))}
+                                  className="w-5 h-5 rounded-full flex items-center justify-center shrink-0"
+                                  style={{ background: "#fff", color: INK }}
+                                >
+                                  <Minus size={10} />
+                                </button>
+                                <span className="text-[11px] w-4 text-center shrink-0" style={{ fontWeight: 700, color: PURPLE, fontFamily: "'IBM Plex Mono', monospace" }}>
+                                  {arsivDraft.baskasiAdet || 0}
+                                </span>
+                                <button
+                                  onClick={() => setArsivDraft((p) => ({ ...p, baskasiAdet: Math.min(kacTaneOku(p.kacTane), (Number(p.baskasiAdet) || 0) + 1) }))}
+                                  className="w-5 h-5 rounded-full flex items-center justify-center shrink-0"
+                                  style={{ background: PURPLE, color: "#fff" }}
+                                >
+                                  <Plus size={10} />
+                                </button>
+                                {arsivDraft.baskasiAdet > 0 && (
+                                  <input
+                                    value={arsivDraft.kimIcin}
+                                    onChange={(e) => setArsivDraft((p) => ({ ...p, kimIcin: e.target.value }))}
+                                    placeholder="kimin için?"
+                                    className="flex-1 min-w-0 text-[10.5px] rounded-lg px-2 py-1 outline-none"
+                                    style={{ background: "#fff", color: PURPLE }}
+                                  />
+                                )}
+                              </div>
+                              <div className="flex gap-2 mt-2">
+                                <button onClick={arsivDraftIptal} className="flex-1 py-1.5 rounded-lg text-[11px]" style={{ background: "#fff", color: MUTED, fontWeight: 700 }}>Vazgeç</button>
+                                <button onClick={arsivDraftKaydet} className="flex-1 py-1.5 rounded-lg text-[11px]" style={{ background: GREEN, color: "#fff", fontWeight: 700 }}>Listeye Ekle</button>
+                              </div>
+                            </div>
+                          ) : (
+                            <button
+                              onClick={() => arsivYeniUrunBaslat(a.id)}
+                              className="w-full flex items-center justify-center gap-1 py-2 mt-1.5 rounded-lg text-[11px]"
+                              style={{ background: `${GREEN}0F`, color: GREEN, fontWeight: 700 }}
+                            >
+                              <Plus size={12} /> Bu Alışverişe Ürün Ekle
+                            </button>
+                          )}
+
+                          <button onClick={() => alisverisiSil(a.id)} className="text-[10px] mt-2" style={{ color: "#D14D3C", fontWeight: 600 }}>
+                            Bu kaydı tamamen sil
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {mod === "puan" && (
+          <div className="mx-4">
+            {/* Bu ayki gerçek alışverişlere göre sonuç */}
+            {kkSonuclar.length > 0 && (
+              <div className="mb-4">
+                <div className="flex items-center justify-between mb-2 px-0.5">
+                  <h2 className="text-[12.5px]" style={{ fontWeight: 800, color: INK }}>Bu Ay Kazanacağın Puan</h2>
+                  <span className="text-[9.5px]" style={{ color: MUTED }}>{ayIslemleri.length} alışveriş</span>
+                </div>
+                <div className="rounded-2xl overflow-hidden" style={{ background: "#fff", boxShadow: "0 8px 24px -8px rgba(22,36,28,0.10)" }}>
+                  {kkSonuclar.map((k, idx) => (
+                    <div key={k.id} className="flex items-center justify-between px-4 py-3" style={{ borderBottom: idx !== kkSonuclar.length - 1 ? "1px solid #EEF0EC" : "none", background: idx === 0 && k.kazanilan > 0 ? `${GREEN}0A` : "transparent" }}>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="text-[12.5px] truncate" style={{ fontWeight: 700, color: INK }}>{k.banka}</span>
+                          <span className="text-[9px] px-1.5 py-0.5 rounded-full shrink-0" style={{ background: `${PURPLE}18`, color: PURPLE, fontWeight: 700 }}>{k.kanal}</span>
+                          <span className="text-[9px] px-1.5 py-0.5 rounded-full shrink-0" style={{ background: `${GREEN}18`, color: GREEN, fontWeight: 700 }}>{k.kategori || "Tümü"}</span>
+                          {idx === 0 && k.kazanilan > 0 && (
+                            <span className="text-[9px] px-1.5 py-0.5 rounded-full shrink-0" style={{ background: `${GREEN}18`, color: GREEN, fontWeight: 700 }}>en iyi</span>
+                          )}
+                        </div>
+                        <div className="text-[10px] mt-0.5" style={{ color: MUTED }}>
+                          {kuralTipiBul(k.kural).ad} · Her ₺{paraFmt(k.esik)}'ye ₺{paraFmt(k.puan)} {k.tavan ? `· tavan ₺${paraFmt(k.tavan)}` : ""}
+                          {k.tavanaTakildi && " · tavana takıldı"}
+                        </div>
+                      </div>
+                      <span className="text-[15px] shrink-0" style={{ fontWeight: 800, color: k.kazanilan > 0 ? GREEN : MUTED, fontFamily: "'IBM Plex Mono', monospace" }}>₺{paraFmt(k.kazanilan)}</span>
+                    </div>
+                  ))}
+                </div>
+                <p className="text-[9.5px] mt-1.5 px-1" style={{ color: MUTED }}>
+                  Bu ay kaydettiğin alışverişler + şu an açık olan liste kullanılıyor. Her kampanyanın kuralına göre (gün içi toplam / her çekim / günde ilk) ayrı ayrı hesaplanıyor.
+                </p>
+              </div>
+            )}
+
+            {/* Tek işlem simülatörü */}
+            <details className="mb-4">
+              <summary className="text-[11px] px-0.5" style={{ color: GREEN, fontWeight: 700, cursor: "pointer" }}>Tek işlem dene (hızlı simülasyon)</summary>
+              <div className="rounded-2xl p-4 mt-2" style={{ background: "#fff", boxShadow: "0 8px 24px -8px rgba(22,36,28,0.12)" }}>
+                <label className="text-[10px] pl-1" style={{ color: MUTED, fontWeight: 600 }}>DENENECEK TUTAR (₺)</label>
+                <input
+                  value={kkHesapTutari}
+                  onChange={(e) => setKkHesapTutari(e.target.value)}
+                  placeholder={`Boş bırakırsan şu anki liste toplamı: ₺${paraFmt(toplam)}`}
+                  inputMode="decimal"
+                  className="w-full text-[15px] py-2 px-3 rounded-xl outline-none mt-1"
+                  style={{ background: BG, color: INK, fontFamily: "'IBM Plex Mono', monospace" }}
+                />
+                {kkSimulasyon.length > 0 && (
+                  <div className="mt-3 space-y-1.5">
+                    {kkSimulasyon.map((k) => (
+                      <div key={k.id} className="flex items-center justify-between">
+                        <span className="text-[11px]" style={{ color: INK }}>{k.banka} <span style={{ color: MUTED }}>({k.kanal})</span></span>
+                        <span className="text-[12px]" style={{ fontWeight: 700, color: k.kazanilan > 0 ? GREEN : MUTED, fontFamily: "'IBM Plex Mono', monospace" }}>₺{paraFmt(k.kazanilan)}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <p className="text-[9px] mt-2" style={{ color: MUTED }}>Bu, tek bir alışverişte bu tutarı harcarsan ne kazanacağını gösterir — "günde ilk" kuralında tutar eşiği geçiyorsa tek seferlik puanı, diğerlerinde eşik başına puanı gösterir.</p>
+              </div>
+            </details>
+
+            {/* Kampanya ekleme formu */}
+            <h2 className="text-[12.5px] mb-2 px-0.5" style={{ fontWeight: 800, color: INK }}>
+              {kkDuzenleId ? "Kampanyayı Düzenle" : "Yeni Kampanya Ekle"}
+            </h2>
+            <div className="rounded-2xl p-4 mb-4" style={{ background: "#fff", boxShadow: "0 8px 24px -8px rgba(22,36,28,0.12)" }}>
+              <input
+                value={kkBanka}
+                onChange={(e) => setKkBanka(e.target.value)}
+                placeholder="Banka adı (örn. Vakıfbank)"
+                className="w-full text-[13px] py-2 px-3 rounded-xl outline-none mb-2"
+                style={{ background: BG, color: INK }}
+              />
+              <div className="flex gap-1.5 mb-2">
+                {["Fiziki", "QR", "NFC"].map((k) => (
+                  <button
+                    key={k}
+                    onClick={() => setKkKanal(k)}
+                    className="flex-1 py-1.5 rounded-lg text-[11px]"
+                    style={{ background: kkKanal === k ? PURPLE : BG, color: kkKanal === k ? "#fff" : INK, fontWeight: 700 }}
+                  >
+                    {k}
+                  </button>
+                ))}
+              </div>
+
+              <label className="text-[9px] pl-1" style={{ color: MUTED, fontWeight: 600 }}>KATEGORİ (hangi tür alışverişte geçerli)</label>
+              <div className="flex flex-wrap gap-1.5 mt-1 mb-2">
+                {["Tümü", ...tumKategoriler].map((k) => (
+                  <button
+                    key={k}
+                    onClick={() => setKkKategori(k)}
+                    className="px-2.5 py-1 rounded-full text-[10.5px]"
+                    style={{ background: kkKategori === k ? PURPLE : BG, color: kkKategori === k ? "#fff" : INK, fontWeight: 700 }}
+                  >
+                    {k}
+                  </button>
+                ))}
+              </div>
+              <input
+                value={kkKategori}
+                onChange={(e) => setKkKategori(e.target.value)}
+                placeholder="ya da yeni bir kategori yaz"
+                className="w-full text-[11px] py-1.5 px-3 rounded-lg outline-none mb-2"
+                style={{ background: BG, color: INK }}
+              />
+              <div className="flex items-center justify-between pl-1 mb-1">
+                <label className="text-[9px]" style={{ color: MUTED, fontWeight: 600 }}>KOŞUL TİPİ</label>
+                <button onClick={() => setKtAcik((v) => !v)} className="flex items-center gap-1 text-[9.5px]" style={{ color: GREEN, fontWeight: 700 }}>
+                  <Layers size={10} /> {ktAcik ? "gizle" : "yönet"}
+                </button>
+              </div>
+              <div className="space-y-1.5 mb-2">
+                {kuralTipleri.map((kt) => {
+                  const y = YONTEM_SECENEKLERI.find((y) => y.yontem === kt.yontem) || YONTEM_SECENEKLERI[1];
+                  return (
+                    <button
+                      key={kt.id}
+                      onClick={() => setKkKural(kt.id)}
+                      className="w-full text-left rounded-lg px-2.5 py-1.5"
+                      style={{ background: kkKural === kt.id ? `${PURPLE}12` : BG, border: kkKural === kt.id ? `1px solid ${PURPLE}55` : "1px solid transparent" }}
+                    >
+                      <div className="text-[11px]" style={{ fontWeight: 700, color: kkKural === kt.id ? PURPLE : INK }}>{kt.ad}</div>
+                      <div className="text-[9.5px]" style={{ color: MUTED }}>{y.aciklama}</div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {ktAcik && (
+                <div className="rounded-xl p-3 mb-2" style={{ background: `${GREEN}0A`, border: `1px solid ${GREEN}30` }}>
+                  <div className="text-[10.5px] mb-2" style={{ fontWeight: 700, color: INK }}>
+                    {ktDuzenleId ? "Koşul Tipini Düzenle" : "Yeni Koşul Tipi Ekle"}
+                  </div>
+                  <input
+                    value={ktAd}
+                    onChange={(e) => setKtAd(e.target.value)}
+                    placeholder="Ad (örn. Haftalık Toplam)"
+                    className="w-full text-[12px] py-1.5 px-2.5 rounded-lg outline-none mb-1.5"
+                    style={{ background: "#fff", color: INK }}
+                  />
+                  <label className="text-[9px] pl-1" style={{ color: MUTED, fontWeight: 600 }}>HANGİ HESAPLAMA YÖNTEMİYLE ÇALIŞSIN?</label>
+                  <div className="space-y-1 mt-1 mb-2">
+                    {YONTEM_SECENEKLERI.map((y) => (
+                      <button
+                        key={y.yontem}
+                        onClick={() => setKtYontem(y.yontem)}
+                        className="w-full text-left rounded-lg px-2 py-1"
+                        style={{ background: ktYontem === y.yontem ? "#fff" : "transparent", border: `1px solid ${ktYontem === y.yontem ? GREEN : "transparent"}` }}
+                      >
+                        <div className="text-[10.5px]" style={{ fontWeight: 700, color: ktYontem === y.yontem ? GREEN : INK }}>{y.ad}</div>
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex gap-1.5">
+                    {ktDuzenleId && (
+                      <button onClick={ktFormTemizle} className="flex-1 py-1.5 rounded-lg text-[10.5px]" style={{ background: "#fff", color: MUTED, fontWeight: 700 }}>Vazgeç</button>
+                    )}
+                    <button onClick={ktKaydet} disabled={!ktAd.trim()} className="flex-1 py-1.5 rounded-lg text-[10.5px]" style={{ background: ktAd.trim() ? GREEN : "#D8DCD8", color: "#fff", fontWeight: 700 }}>
+                      {ktDuzenleId ? "Kaydet" : "+ Ekle"}
+                    </button>
+                  </div>
+
+                  {kuralTipleri.length > 0 && (
+                    <div className="mt-2.5 pt-2.5" style={{ borderTop: `1px dashed ${GREEN}30` }}>
+                      {kuralTipleri.map((kt) => (
+                        <div key={kt.id} className="flex items-center justify-between py-1">
+                          <span className="text-[10.5px]" style={{ color: INK }}>{kt.ad}</span>
+                          <div className="flex items-center gap-2">
+                            <button onClick={() => ktDuzenle(kt)} aria-label="Düzenle"><Pencil size={11} color={GREEN} /></button>
+                            <button onClick={() => ktSil(kt.id)} aria-label="Sil"><Trash2 size={12} color={MUTED} /></button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+              <div className="grid grid-cols-3 gap-1.5">
+                <div>
+                  <label className="text-[9px] pl-1" style={{ color: MUTED, fontWeight: 600 }}>EŞİK (₺)</label>
+                  <input
+                    value={kkEsik}
+                    onChange={(e) => setKkEsik(e.target.value)}
+                    placeholder="750"
+                    inputMode="decimal"
+                    className="w-full text-[12px] py-1.5 px-2 rounded-lg outline-none mt-0.5"
+                    style={{ background: BG, color: INK, fontFamily: "'IBM Plex Mono', monospace" }}
+                  />
+                </div>
+                <div>
+                  <label className="text-[9px] pl-1" style={{ color: MUTED, fontWeight: 600 }}>PUAN (₺)</label>
+                  <input
+                    value={kkPuan}
+                    onChange={(e) => setKkPuan(e.target.value)}
+                    placeholder="25"
+                    inputMode="decimal"
+                    className="w-full text-[12px] py-1.5 px-2 rounded-lg outline-none mt-0.5"
+                    style={{ background: BG, color: INK, fontFamily: "'IBM Plex Mono', monospace" }}
+                  />
+                </div>
+                <div>
+                  <label className="text-[9px] pl-1" style={{ color: MUTED, fontWeight: 600 }}>TAVAN (₺)</label>
+                  <input
+                    value={kkTavan}
+                    onChange={(e) => setKkTavan(e.target.value)}
+                    placeholder="250"
+                    inputMode="decimal"
+                    className="w-full text-[12px] py-1.5 px-2 rounded-lg outline-none mt-0.5"
+                    style={{ background: BG, color: INK, fontFamily: "'IBM Plex Mono', monospace" }}
+                  />
+                </div>
+              </div>
+              <div className="flex gap-2 mt-3">
+                {kkDuzenleId && (
+                  <button onClick={kkFormTemizle} className="flex-1 py-2.5 rounded-xl text-[12px]" style={{ background: BG, color: MUTED, fontWeight: 700 }}>Vazgeç</button>
+                )}
+                <button
+                  onClick={kkKaydet}
+                  disabled={!kkBanka.trim() || !kkEsik || !kkPuan}
+                  className="flex-1 py-2.5 rounded-xl text-[12px]"
+                  style={{ background: kkBanka.trim() && kkEsik && kkPuan ? PURPLE : "#D8DCD8", color: "#fff", fontWeight: 700 }}
+                >
+                  {kkDuzenleId ? "Kaydet" : "+ Kampanya Ekle"}
+                </button>
+              </div>
+            </div>
+
+            {/* Kayıtlı kampanyalar */}
+            {kartKampanyalari.length > 0 ? (
+              <div className="rounded-2xl overflow-hidden mb-6" style={{ background: "#fff", boxShadow: "0 8px 24px -8px rgba(22,36,28,0.10)" }}>
+                {kartKampanyalari.map((k, idx) => (
+                  <div key={k.id} className="flex items-center justify-between px-4 py-2.5" style={{ borderBottom: idx !== kartKampanyalari.length - 1 ? "1px solid #EEF0EC" : "none" }}>
+                    <div className="min-w-0">
+                      <div className="text-[12px] truncate flex items-center gap-1.5" style={{ fontWeight: 700, color: INK }}>
+                        {k.banka}
+                        <span className="text-[9px] px-1.5 py-0.5 rounded-full shrink-0" style={{ background: `${PURPLE}18`, color: PURPLE, fontWeight: 700 }}>{k.kanal}</span>
+                        <span className="text-[9px] px-1.5 py-0.5 rounded-full shrink-0" style={{ background: `${GREEN}18`, color: GREEN, fontWeight: 700 }}>{k.kategori || "Tümü"}</span>
+                      </div>
+                      <div className="text-[10px]" style={{ color: MUTED }}>
+                        ₺{paraFmt(k.esik)} → ₺{paraFmt(k.puan)} {k.tavan ? `(tavan ₺${paraFmt(k.tavan)})` : "(tavansız)"} · {kuralTipiBul(k.kural).ad}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button onClick={() => kkDuzenle(k)} aria-label="Düzenle"><Pencil size={13} color={GREEN} /></button>
+                      <button onClick={() => kkSil(k.id)} aria-label="Sil"><Trash2 size={14} color={INK} /></button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="text-center py-6 mb-4" style={{ color: MUTED }}>
+                <p className="text-[12px]">Henüz kampanya eklemedin.<br />Ay başında bankaların o ayki kampanyalarını buraya gir.</p>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Sticky total bar */}
+      {mod === "liste" && urunler.length > 0 && (
+        <div ref={altBarRef} className="fixed bottom-0 left-0 right-0 flex justify-center">
+          <div className="w-full max-w-sm px-5 py-4" style={{ background: INK }}>
+            {toplamBaskasi > 0 && (
+              <div className="flex items-center justify-between mb-2 pb-2" style={{ borderBottom: "1px solid #ffffff1F" }}>
+                <div className="flex items-center gap-1.5">
+                  <User size={12} color={PURPLE} />
+                  <span className="text-[11px]" style={{ color: "#ffffffb0", fontWeight: 600 }}>
+                    Başkası için ({baskasiBirimSayisi} adet)
+                  </span>
+                </div>
+                <span className="text-[13px]" style={{ fontWeight: 700, color: PURPLE, fontFamily: "'IBM Plex Mono', monospace" }}>
+                  ₺{paraFmt(toplamBaskasi)}
+                </span>
+              </div>
+            )}
+            <div className="flex items-center justify-between">
+              <div>
+                <div className="text-[10px] tracking-wide" style={{ color: "#ffffff80", fontWeight: 600 }}>TOPLAM · {urunler.length} kalem</div>
+                <div className="text-[24px] leading-tight" style={{ fontWeight: 800, color: "#fff", fontFamily: "'IBM Plex Mono', monospace" }}>₺{paraFmt(toplam)}</div>
+                {toplamBaskasi > 0 && (
+                  <div className="text-[10px] mt-0.5" style={{ color: "#ffffff70" }}>
+                    Kendim: ₺{paraFmt(toplam - toplamBaskasi)}
+                  </div>
+                )}
+              </div>
+              <div className="w-9 h-9 rounded-full flex items-center justify-center shrink-0" style={{ background: CORAL }}>
+                <ShoppingBasket size={16} color="#fff" />
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Onay penceresi — silme gibi geri alınamayan işlemlerden önce */}
+      {onay && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => { if (e.target === e.currentTarget) onayKapat(false); }}
+          className="fixed inset-0 flex items-center justify-center p-5"
+          style={{ zIndex: 100, background: "rgba(22,36,28,0.45)" }}
+        >
+          <div className="w-full rounded-2xl px-4 pt-4 pb-3.5" style={{ maxWidth: 340, background: "#fff", boxShadow: "0 18px 40px rgba(22,36,28,0.25)" }}>
+            <div className="text-[15px]" style={{ fontWeight: 800, color: INK }}>{onay.baslik || "Emin misiniz?"}</div>
+            {onay.mesaj && (
+              <div className="text-[12.5px] mt-1.5" style={{ color: MUTED, lineHeight: 1.45, wordBreak: "break-word" }}>{onay.mesaj}</div>
+            )}
+            <div className="flex gap-2 mt-4">
+              <button onClick={() => onayKapat(false)} className="flex-1 py-3 rounded-xl text-[13px]" style={{ background: BG, color: INK, fontWeight: 800 }}>
+                {onay.hayir || "Vazgeç"}
+              </button>
+              <button onClick={() => onayKapat(true)} className="flex-1 py-3 rounded-xl text-[13px]" style={{ background: CORAL, color: "#fff", fontWeight: 800 }}>
+                {onay.evet || "Evet, sil"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Yukarı çık butonu — Liste ve Geçmiş sekmelerinde, aşağı kaydırınca görünür */}
+      {(mod === "liste" || mod === "gecmis") && (
+        <div
+          className="fixed left-0 right-0 flex justify-center pointer-events-none"
+          style={{
+            zIndex: 40,
+            bottom: (mod === "liste" && urunler.length > 0)
+              ? `${altBarYuksekligi + 14}px`
+              : "calc(24px + env(safe-area-inset-bottom, 0px))",
+          }}
+        >
+          <div className="w-full max-w-sm flex justify-end px-4">
+            <button
+              onClick={yukariCik}
+              aria-label="En üste çık"
+              className="w-12 h-12 rounded-full flex items-center justify-center"
+              style={{
+                background: GREEN,
+                border: "2px solid #fff",
+                boxShadow: "0 6px 18px rgba(22,36,28,0.30)",
+                opacity: yukariGoster ? 1 : 0,
+                transform: yukariGoster ? "translateY(0)" : "translateY(12px)",
+                pointerEvents: yukariGoster ? "auto" : "none",
+                transition: "opacity .2s, transform .2s",
+                WebkitTapHighlightColor: "transparent",
+              }}
+            >
+              <ArrowUp size={20} color="#fff" strokeWidth={2.6} />
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
