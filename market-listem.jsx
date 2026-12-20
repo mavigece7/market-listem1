@@ -182,9 +182,10 @@ function ozetKartHTML(arsiv, seciliHam) {
       </div>
       <div class="ozet-toplam">₺${tlFmt(v.toplam)}</div>
       <div class="ozet-alt">${v.adet} alışveriş${kiyas}</div>
-      <div class="cubuk-grafik">
-        ${son6.map((k) => { const t = aylar[k] ? aylar[k].toplam : 0; return `<button class="cubuk ${k === secili ? "secili" : ""}" data-action="ozet-ay" data-ay="${k}" title="${ayAdi(k)}: ₺${tlFmt(t)}"><i style="height:${((t / enBuyuk) * 100).toFixed(1)}%"></i><span>${ayAdi(k, true)}</span></button>`; }).join("")}
+      <div class="cubuk-grafik fo-grafik">
+        ${son6.map((k) => { const t = aylar[k] ? aylar[k].toplam : 0; return `<button class="cubuk ${k === secili ? "secili" : ""}" data-action="ozet-ay" data-ay="${k}" title="${ayAdi(k)}: ₺${tlFmt(t)}"><b>${t > 0 ? kisaTL(t) : ""}</b><i style="height:${((t / enBuyuk) * 100).toFixed(1)}%"></i><span>${ayAdi(k, true)}</span></button>`; }).join("")}
       </div>
+      ${ayHarcamaGrafigiHTML(arsiv, secili)}
       ${v.toplam > 0 ? `
       <div class="dagilim"><p class="dagilim-baslik">Kategoriye göre</p>${dagilim(v.kategori, false)}</div>
       <div class="dagilim"><p class="dagilim-baslik">Markete göre</p>${dagilim(v.market, true)}</div>` : `<div class="ozet-alt" style="margin-top:10px;">Bu ay kayıtlı alışveriş yok.</div>`}
@@ -357,12 +358,12 @@ function urunAdiIstatistik(arsiv, urunler, urunGecmisi) {
   (urunGecmisi || []).forEach((n) => ekle({ ad: n }, 0, "", false));
   return [...harita.values()];
 }
-function benzerAdGruplari(liste, farkliImzalar) {
+function benzerAdGruplari(liste, farkliImzalar, benzerMi = adlarBenzerMi) {
   const ana = liste.map((_, i) => i);
   const bul = (i) => (ana[i] === i ? i : (ana[i] = bul(ana[i])));
   for (let i = 0; i < liste.length; i++)
     for (let j = i + 1; j < liste.length; j++)
-      if (adlarBenzerMi(liste[i], liste[j])) ana[bul(j)] = bul(i);
+      if (benzerMi(liste[i], liste[j])) ana[bul(j)] = bul(i);
   const gruplar = {};
   liste.forEach((v, i) => { const r = bul(i); (gruplar[r] = gruplar[r] || []).push(v); });
   const yasak = new Set(farkliImzalar || []);
@@ -372,6 +373,74 @@ function benzerAdGruplari(liste, farkliImzalar) {
     .filter((g) => !yasak.has(adGrupImzasi(g.map((v) => v.key))));
 }
 const adGrupImzasi = (keys) => [...keys].sort().join("|");
+
+/* ---- Market / mağaza adları ---- */
+function marketNormalBilgi(ad) {
+  const n = adNormal(ad);
+  const sikisik = n.replace(/\s/g, "");
+  return { normal: n, sikisik, sirali: n.split(" ").sort().join(" "), koksuz: sikisik.replace(/\d+$/, ""), rakamlar: (n.match(/\d+(\.\d+)?/g) || []).join("|") };
+}
+// Her farklı market adı için özet: kaç alışverişte geçti, toplam harcama, son tarih
+function marketIstatistik(arsiv, urunler) {
+  const harita = new Map();
+  const al = (ad) => {
+    const key = ad.trim().toLocaleLowerCase("tr");
+    let v = harita.get(key);
+    if (!v) { v = { key, ad: ad.trim(), adet: 0, kalem: 0, toplam: 0, listede: 0, sonT: -1, ...marketNormalBilgi(ad) }; harita.set(key, v); }
+    return v;
+  };
+  arsiv.forEach((a) => {
+    const t = new Date(a.tarih).getTime();
+    const buAlisveris = new Set();
+    const am = arsivMarketi(a);
+    if (am) buAlisveris.add(al(am));
+    a.urunler.forEach((u) => {
+      const m = urunMarketi(u, a);
+      if (!m) return;
+      const v = al(m);
+      buAlisveris.add(v);
+      v.kalem += 1; v.toplam += u.satirToplami || 0;
+    });
+    buAlisveris.forEach((v) => { v.adet += 1; if (t >= v.sonT) { v.sonT = t; } });
+  });
+  urunler.forEach((u) => { if ((u.marketAdi || "").trim()) al(u.marketAdi).listede += 1; });
+  // Görünen ad: en çok kullanılan yazım
+  return [...harita.values()];
+}
+function marketlerBenzerMi(a, b) {
+  if (a.sikisik === b.sikisik || a.sirali === b.sirali) return true;
+  if (a.koksuz.length >= 3 && a.koksuz === b.koksuz) return true; // "Gimat Gross" / "Gimat Gross2" (şube numarası olabilir — sen karar ver)
+  const kisa = a.normal.length <= b.normal.length ? a : b, uzun = kisa === a ? b : a;
+  const kk = kisa.normal.split(" "), uk = uzun.normal.split(" ");
+  if (kk.some((k) => k.length >= 3) && kk.every((k) => uk.includes(k))) return true; // "File" / "File Ayyıldız Menderes"
+  if (a.rakamlar !== b.rakamlar) return false;
+  if (Math.min(a.sikisik.length, b.sikisik.length) < 4) return false;
+  return adMesafe(a.sikisik, b.sikisik) <= (Math.max(a.sikisik.length, b.sikisik.length) >= 10 ? 2 : 1);
+}
+function marketBilgisi(v) {
+  const p = [];
+  p.push(v.adet ? `${v.adet} alışveriş` : "sadece listede");
+  if (v.toplam > 0) p.push(`₺${tlFmt(v.toplam)}`);
+  if (v.sonT > 0) p.push(`son: ${tarihKisa(v.sonT)}`);
+  if (v.listede) p.push(`listede ${v.listede}`);
+  return p.join(" · ");
+}
+// Seçili market adlarını tek ada çevirir: ürünlerin market alanı ve alışveriş adlarındaki market kısmı
+function marketleriDegistir({ arsiv, urunler }, keys, yeniAdHam) {
+  const yeniAd = (yeniAdHam || "").trim().replace(/\s+/g, " ");
+  const set = new Set(keys);
+  const eslesir = (m) => m && set.has(m.trim().toLocaleLowerCase("tr"));
+  let sayi = 0;
+  const yeniArsiv = arsiv.map((a) => {
+    let isim = a.isim;
+    const am = arsivMarketi(a);
+    if (eslesir(am) && am !== yeniAd) { const i = isim.lastIndexOf(am); isim = isim.slice(0, i) + yeniAd + isim.slice(i + am.length); sayi++; }
+    const yeniUrunler = a.urunler.map((u) => (eslesir(u.marketAdi) && u.marketAdi !== yeniAd ? (sayi++, { ...u, marketAdi: yeniAd }) : u));
+    return { ...a, isim, urunler: yeniUrunler };
+  });
+  const yeniListe = urunler.map((u) => (eslesir(u.marketAdi) && u.marketAdi !== yeniAd ? (sayi++, { ...u, marketAdi: yeniAd }) : u));
+  return { arsiv: yeniArsiv, urunler: yeniListe, sayi };
+}
 function adBilgisi(v) {
   const p = [];
   p.push(v.adet ? `${v.adet} kayıt` : "sadece öneri listesinde");
@@ -380,16 +449,18 @@ function adBilgisi(v) {
   return p.join(" · ");
 }
 // Ekranın tamamı (HTML metni). Düğmeler data-action ile çalışır.
-function adlarEkraniHTML({ liste, gruplar, arama, secili, duzenlenen }) {
+function adlarEkraniHTML({ liste, gruplar, arama, secili, duzenlenen, tur = "urun" }) {
+  const market = tur === "market";
+  const bilgi = market ? marketBilgisi : adBilgisi;
   const seciliSet = new Set(secili || []);
   const grupKarti = (g, gi, secimModu) => {
-    const birimFarkli = new Set(g.flatMap((v) => [...v.birimler])).size > 1;
+    const birimFarkli = !market && new Set(g.flatMap((v) => [...v.birimler])).size > 1;
     return `
       <div class="ad-grup" data-grup="${gi}">
         ${g.map((v, i) => `
           <label class="ad-secenek">
             <input type="radio" name="adg-${gi}" value="${htmlKacis(v.ad)}" ${i === 0 ? "checked" : ""} />
-            <span class="ad-metin"><b>${htmlKacis(v.ad)}</b><small>${adBilgisi(v)}</small></span>
+            <span class="ad-metin"><b>${htmlKacis(v.ad)}</b><small>${bilgi(v)}</small></span>
           </label>`).join("")}
         <label class="ad-secenek">
           <input type="radio" name="adg-${gi}" value="__ozel" />
@@ -408,11 +479,17 @@ function adlarEkraniHTML({ liste, gruplar, arama, secili, duzenlenen }) {
   const filtreli = liste.filter((v) => !q || aramaEslesir(v.ad, q)).sort((a, b) => a.ad.localeCompare(b.ad, "tr"));
   const seciliVeriler = liste.filter((v) => seciliSet.has(v.key)).sort((a, b) => b.adet - a.adet);
   return `
-    <p class="ad-aciklama">Aynı ürün farklı yazıldıysa (ör. "Kayın Su 2x5L" / "kayın su 2x5lt") fiyat geçmişi bölünür. Burada birleştirdiğin adlar tüm geçmişte, listede ve önerilerde tek ada dönüşür.</p>
+    <div class="ad-tur" role="tablist">
+      <button class="${market ? "" : "active"}" data-action="ad-tur" data-tur="urun">Ürün adları</button>
+      <button class="${market ? "active" : ""}" data-action="ad-tur" data-tur="market">Market adları</button>
+    </div>
+    <p class="ad-aciklama">${market
+      ? `Aynı mağaza farklı yazıldıysa (ör. "Bim" / "BİM", "File" / "File Ayyıldız") market karşılaştırması ve harcama özeti bölünür. Birleştirdiğin adlar tüm alışverişlerde, alışveriş adlarındaki market kısmı dahil, tek ada dönüşür. Sonu rakamla biten adlar (ör. "Gimat Gross2") farklı şubeler olabilir; emin değilsen "Bunlar farklı" de.`
+      : `Aynı ürün farklı yazıldıysa (ör. "Kayın Su 2x5L" / "kayın su 2x5lt") fiyat geçmişi bölünür. Burada birleştirdiğin adlar tüm geçmişte, listede ve önerilerde tek ada dönüşür.`}</p>
     <p class="ad-baslik">Benzer görünenler ${gruplar.length ? `<span>${gruplar.length} grup</span>` : ""}</p>
-    ${gruplar.length ? gruplar.map((g, gi) => grupKarti(g, gi, false)).join("") : `<div class="ad-bos">Birbirine benzeyen ad bulunamadı 👍<br><small>Gözden kaçan varsa aşağıdaki listeden seçerek birleştirebilirsin.</small></div>`}
+    ${gruplar.length ? gruplar.map((g, gi) => grupKarti(g, gi, false)).join("") : `<div class="ad-bos">Birbirine benzeyen ${market ? "market adı" : "ad"} bulunamadı 👍<br><small>Gözden kaçan varsa aşağıdaki listeden seçerek birleştirebilirsin.</small></div>`}
 
-    <p class="ad-baslik" style="margin-top:18px;">Tüm ürün adları <span>${liste.length}</span></p>
+    <p class="ad-baslik" style="margin-top:18px;">${market ? "Tüm market adları" : "Tüm ürün adları"} <span>${liste.length}</span></p>
     <p class="ad-aciklama" style="margin-top:-4px;">Düzeltmek için ✏️'ye dokun. Birleştirmek istediklerini soldaki kutularla seç.</p>
     ${seciliVeriler.length >= 2 ? `<p class="ad-baslik" style="margin-top:4px;">Seçtiklerin <span>${seciliVeriler.length}</span></p>${grupKarti(seciliVeriler, "s", true)}` : seciliVeriler.length === 1 ? `<div class="ad-ipucu">Birleştirmek için en az bir ad daha seç.</div>` : ""}
     <div class="ad-liste">
@@ -424,7 +501,7 @@ function adlarEkraniHTML({ liste, gruplar, arama, secili, duzenlenen }) {
         </div>` : `
         <div class="ad-satir">
           <button class="ad-kutu ${seciliSet.has(v.key) ? "dolu" : ""}" data-action="ad-sec" data-key="${htmlKacis(v.key)}" aria-label="Seç" aria-pressed="${seciliSet.has(v.key)}">${seciliSet.has(v.key) ? "✓" : ""}</button>
-          <span class="ad-metin"><b>${htmlKacis(v.ad)}</b><small>${adBilgisi(v)}</small></span>
+          <span class="ad-metin"><b>${htmlKacis(v.ad)}</b><small>${bilgi(v)}</small></span>
           <button class="ad-kalem" data-action="ad-duzenle-ac" data-key="${htmlKacis(v.key)}" aria-label="Adı düzelt">✏️</button>
         </div>`).join("") : `<div class="ad-bos">“${htmlKacis(q)}” ile eşleşen ad yok.</div>`}
     </div>`;
@@ -450,6 +527,183 @@ function adlariDegistir({ arsiv, urunler, urunGecmisi }, keys, yeniAdHam) {
   });
   if (!eklendi) yeniGecmis.unshift(yeniAd);
   return { arsiv: yeniArsiv, urunler: yeniUrunler, urunGecmisi: yeniGecmis, sayi };
+}
+
+/* ============ FİYAT DEĞİŞİMİ ÖZETİ (Fiyatlar sekmesi) ============ */
+// Her ürünün her alışında, aynı ürünün bir önceki alışına göre birim fiyatı ne kadar değişti?
+// Değişimler alışın yapıldığı aya yazılır; ayın değeri o ayki değişimlerin ortalamasıdır.
+function fiyatDegisimleri(gruplar) {
+  const aylar = {};
+  Object.values(gruplar).forEach((kayitlar) => {
+    const sirali = [...kayitlar].sort((a, b) => new Date(a.tarih) - new Date(b.tarih));
+    const sonBirim = {};
+    sirali.forEach((k) => {
+      if (!(k.birimFiyati > 0)) return;
+      const onceki = sonBirim[k.birim];
+      if (onceki && onceki.birimFiyati > 0) {
+        const yuzde = ((k.birimFiyati - onceki.birimFiyati) / onceki.birimFiyati) * 100;
+        const ay = ayAnahtari(k.tarih);
+        (aylar[ay] = aylar[ay] || []).push({ ad: k.ad, yuzde, onceki, sonraki: k });
+      }
+      sonBirim[k.birim] = k;
+    });
+  });
+  // Aynı ay içinde aynı ürün birden çok kez alındıysa sadece ayın son alışı sayılır
+  Object.keys(aylar).forEach((ay) => {
+    const son = new Map();
+    aylar[ay].forEach((d) => { const key = d.ad.trim().toLocaleLowerCase("tr"); const m = son.get(key); if (!m || new Date(d.sonraki.tarih) >= new Date(m.sonraki.tarih)) son.set(key, d); });
+    aylar[ay] = [...son.values()];
+  });
+  return aylar;
+}
+function ortalamaDegisim(liste) {
+  if (!liste || !liste.length) return null;
+  const s = liste.map((d) => d.yuzde).sort((a, b) => a - b);
+  const kes = s.length >= 10 ? Math.floor(s.length * 0.1) : 0; // uç değerler ortalamayı bozmasın
+  const orta = s.slice(kes, s.length - kes);
+  return orta.reduce((a, b) => a + b, 0) / orta.length;
+}
+function fiyatOzetHTML(gruplar, seciliHam) {
+  const aylar = fiyatDegisimleri(gruplar);
+  const anahtarlar = Object.keys(aylar).sort();
+  if (!anahtarlar.length) return "";
+  const secili = seciliHam && seciliHam >= anahtarlar[0] && seciliHam <= anahtarlar[anahtarlar.length - 1] ? seciliHam : anahtarlar[anahtarlar.length - 1];
+  const liste = aylar[secili] || [];
+  const ort = ortalamaDegisim(liste);
+  const artan = liste.filter((d) => d.yuzde > 0.5).sort((a, b) => b.yuzde - a.yuzde);
+  const dusen = liste.filter((d) => d.yuzde < -0.5).sort((a, b) => a.yuzde - b.yuzde);
+  const ayni = liste.length - artan.length - dusen.length;
+  const yuzdeMetni = (y) => `${y > 0 ? "+" : y < 0 ? "−" : ""}%${Math.abs(y).toLocaleString("tr-TR", { maximumFractionDigits: 1 })}`;
+  const son6 = [-5, -4, -3, -2, -1, 0].map((n) => ayKaydir(secili, n));
+  const degerler = son6.map((k) => ortalamaDegisim(aylar[k]));
+  const enBuyuk = Math.max(1, ...degerler.map((v) => Math.abs(v || 0)));
+  const birim = (k) => (k.birim === "gram" ? "kg" : "adet");
+  const satirlar = (dizi, artis) => {
+    const max = Math.max(1, ...dizi.map((d) => Math.abs(d.yuzde)));
+    return dizi.slice(0, 5).map((d) => `
+      <button class="dagilim-satir fo-satir" data-action="fiyat-urun" data-ad="${htmlKacis(d.ad)}">
+        <span class="ad">${htmlKacis(d.ad)}</span><span class="tutar ${artis ? "pahali" : "ucuz"}">${yuzdeMetni(d.yuzde)}</span>
+        <span class="fo-alt">₺${tlFmt(d.onceki.birimFiyati)} → ₺${tlFmt(d.sonraki.birimFiyati)}/${birim(d.sonraki)}${d.sonraki.marketAdi ? ` · ${htmlKacis(d.sonraki.marketAdi)}` : ""}</span>
+        <span class="bar"><i class="${artis ? "artis" : ""}" style="width:${Math.max(3, (Math.abs(d.yuzde) / max) * 100).toFixed(1)}%"></i></span>
+      </button>`).join("");
+  };
+  return `
+    <div class="ozet-kart">
+      <div class="ozet-ust">
+        <button class="ozet-ok" data-action="fiyat-ay" data-ay="${ayKaydir(secili, -1)}" ${secili <= anahtarlar[0] ? "disabled" : ""} aria-label="Önceki ay">‹</button>
+        <span class="ozet-ay">${ayAdi(secili)}</span>
+        <button class="ozet-ok" data-action="fiyat-ay" data-ay="${ayKaydir(secili, 1)}" ${secili >= anahtarlar[anahtarlar.length - 1] ? "disabled" : ""} aria-label="Sonraki ay">›</button>
+      </div>
+      ${ort === null ? `<div class="ozet-alt" style="margin-top:10px;">Bu ay daha önce de aldığın bir ürün alınmamış, karşılaştırma yok.</div>` : `
+      <div class="ozet-toplam ${ort > 0.5 ? "pahali" : ort < -0.5 ? "ucuz" : ""}">${yuzdeMetni(ort)}</div>
+      <div class="ozet-alt">ortalama fiyat değişimi · ${liste.length} ürün: <span class="pahali">${artan.length} arttı</span>, <span class="ucuz">${dusen.length} düştü</span>${ayni ? `, ${ayni} aynı` : ""}</div>`}
+      <div class="cubuk-grafik fo-grafik">
+        ${son6.map((k, i) => {
+          const v = degerler[i];
+          const h = v === null ? 0 : (Math.abs(v) / enBuyuk) * 100;
+          return `<button class="cubuk ${k === secili ? "secili" : ""} ${v > 0 ? "artis" : ""}" data-action="fiyat-ay" data-ay="${k}" title="${ayAdi(k)}: ${v === null ? "veri yok" : yuzdeMetni(v)}">
+            <b>${v === null ? "" : Math.abs(v) < 0.5 ? "%0" : `${v > 0 ? "+" : "−"}%${Math.round(Math.abs(v))}`}</b><i style="height:${h.toFixed(1)}%"></i><span>${ayAdi(k, true)}</span></button>`;
+        }).join("")}
+      </div>
+      ${artan.length ? `<div class="dagilim"><p class="dagilim-baslik">En çok artanlar</p>${satirlar(artan, true)}</div>` : ""}
+      ${dusen.length ? `<div class="dagilim"><p class="dagilim-baslik">En çok düşenler</p>${satirlar(dusen, false)}</div>` : ""}
+      <p class="fo-not">Her ürün, kendi bir önceki alışıyla karşılaştırılır (birim/kg fiyatı). Ürüne dokununca aşağıda geçmişi açılır.</p>
+    </div>`;
+}
+
+/* ============ HARCAMA GRAFİKLERİ (Alışverişler sekmesi) ============ */
+// Kısa tutar: 845 → "₺845", 3.509 → "3,5 bin", 10.116 → "10 bin"
+function kisaTL(t) {
+  const n = Number(t) || 0;
+  if (n >= 1000) return `${(n / 1000).toLocaleString("tr-TR", { maximumFractionDigits: n >= 10000 ? 0 : 1 })} bin`;
+  return `₺${Math.round(n)}`;
+}
+// Genel çizgi grafik. noktalar: [{ t: zaman(ms), v: değer, baslik: üzerine gelince görünen yazı }]
+function cizgiGrafigiSVG(noktalarHam, { degerFmt = (v) => `₺${tlFmt(v)}`, eksenFmt = (t) => tarihKisa(t), baslik = "" } = {}) {
+  const veri = noktalarHam.filter((n) => Number.isFinite(n.v)).sort((a, b) => a.t - b.t);
+  if (veri.length < 2) return "";
+  const W = 320, H = 132, sol = 8, sag = 8, ust = 18, alt = 22;
+  const t0 = veri[0].t, t1 = veri[veri.length - 1].t;
+  let vMin = Math.min(0, ...veri.map((n) => n.v)), vMax = Math.max(...veri.map((n) => n.v));
+  if (vMax - vMin < 0.01) vMax = vMin + 1;
+  const x = (t) => (t1 === t0 ? W / 2 : sol + ((t - t0) / (t1 - t0)) * (W - sol - sag));
+  const y = (v) => ust + (1 - (v - vMin) / (vMax - vMin)) * (H - ust - alt);
+  const pts = veri.map((n) => [x(n.t), y(n.v), n]);
+  const yol = pts.map(([px, py], i) => `${i ? "L" : "M"}${px.toFixed(1)},${py.toFixed(1)}`).join(" ");
+  const alan = `${yol} L${pts[pts.length - 1][0].toFixed(1)},${H - alt} L${pts[0][0].toFixed(1)},${H - alt} Z`;
+  const enYuksek = pts.reduce((a, b) => (b[2].v > a[2].v ? b : a));
+  const anchor = (px) => (px < 50 ? "start" : px > W - 50 ? "end" : "middle");
+  return `
+    <div class="grafik-kutu ml-grafik">
+      ${baslik ? `<div class="grafik-baslik">${baslik}</div>` : ""}
+      <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${htmlKacis(baslik || "Grafik")}">
+        <path d="${alan}" fill="var(--ml-green, var(--green))" opacity="0.10"></path>
+        <path d="${yol}" fill="none" stroke="var(--ml-green, var(--green))" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"></path>
+        ${pts.map(([px, py, n]) => `<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="3.2" fill="var(--ml-card, var(--card))" stroke="var(--ml-green, var(--green))" stroke-width="2"><title>${htmlKacis(n.baslik || "")}</title></circle>`).join("")}
+        <text x="${enYuksek[0].toFixed(1)}" y="${(enYuksek[1] - 7).toFixed(1)}" text-anchor="${anchor(enYuksek[0])}" font-size="10" font-weight="700" fill="currentColor">${degerFmt(enYuksek[2].v)}</text>
+        <text x="${sol}" y="${H - 6}" font-size="9.5" fill="var(--ml-muted, var(--muted))">${eksenFmt(t0)}</text>
+        <text x="${W - sag}" y="${H - 6}" font-size="9.5" fill="var(--ml-muted, var(--muted))" text-anchor="end">${eksenFmt(t1)}</text>
+      </svg>
+    </div>`;
+}
+// Seçili ayın alışverişleri: her gün ne kadar harcandı
+function ayHarcamaGrafigiHTML(arsiv, ay) {
+  const gunler = new Map();
+  arsiv.forEach((a) => {
+    if (ayAnahtari(a.tarih) !== ay) return;
+    const d = new Date(a.tarih); const gun = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    const v = gunler.get(gun) || { t: gun, v: 0, adlar: [] };
+    v.v += a.urunler.reduce((s, u) => s + (u.satirToplami || 0), 0); v.adlar.push(a.isim);
+    gunler.set(gun, v);
+  });
+  const noktalar = [...gunler.values()].map((g) => ({ ...g, baslik: `${new Date(g.t).toLocaleDateString("tr-TR", { day: "numeric", month: "long" })} · ₺${tlFmt(g.v)} · ${g.adlar.join(", ")}` }));
+  if (noktalar.length < 2) return "";
+  return cizgiGrafigiSVG(noktalar, { eksenFmt: (t) => new Date(t).toLocaleDateString("tr-TR", { day: "numeric", month: "short" }), baslik: "Ay içindeki alışverişler (günlük tutar)" });
+}
+// Bir markete aylara göre harcama
+function marketHarcamaHTML(arsiv, market) {
+  const fm = aramaMetni(market);
+  const aylar = {};
+  let toplam = 0, adet = 0;
+  arsiv.forEach((a) => {
+    let t = 0;
+    a.urunler.forEach((u) => { if (aramaMetni(urunMarketi(u, a)) === fm) t += u.satirToplami || 0; });
+    if (t <= 0) return;
+    const k = ayAnahtari(a.tarih);
+    aylar[k] = (aylar[k] || 0) + t; toplam += t; adet += 1;
+  });
+  const anahtarlar = Object.keys(aylar).sort();
+  if (!anahtarlar.length) return "";
+  // Aradaki boş aylar da 0 olarak görünsün
+  const tum = [];
+  for (let k = anahtarlar[0]; k <= anahtarlar[anahtarlar.length - 1]; k = ayKaydir(k, 1)) tum.push(k);
+  const noktalar = tum.map((k) => { const [y, m] = k.split("-").map(Number); return { t: new Date(y, m - 1, 15).getTime(), v: aylar[k] || 0, baslik: `${ayAdi(k)} · ₺${tlFmt(aylar[k] || 0)}` }; });
+  return `
+    <div class="market-harcama">
+      <div class="mh-ust"><b>${htmlKacis(market)}</b><span>${adet} alışveriş · toplam ₺${tlFmt(toplam)} · ortalama ₺${tlFmt(toplam / adet)}</span></div>
+      ${noktalar.length >= 2
+        ? cizgiGrafigiSVG(noktalar, { eksenFmt: (t) => ayAdi(ayAnahtari(t), true) + " " + String(new Date(t).getFullYear()).slice(2), baslik: "Aylara göre harcama" })
+        : `<div class="mh-tek">Sadece ${ayAdi(anahtarlar[0])} ayında alışveriş var; grafik için en az iki ay gerekir.</div>`}
+    </div>`;
+}
+// Bir alışverişte hangi ürüne ne kadar ödendi (yatay çubuklar)
+function alisverisDagilimHTML(a) {
+  const toplam = a.urunler.reduce((s, u) => s + (u.satirToplami || 0), 0);
+  const kalemler = a.urunler.filter((u) => (u.satirToplami || 0) > 0).sort((x, y) => y.satirToplami - x.satirToplami);
+  if (kalemler.length < 2 || toplam <= 0) return "";
+  const ilk = kalemler.slice(0, 8), diger = kalemler.slice(8).reduce((s, u) => s + u.satirToplami, 0);
+  const satirlar = ilk.map((u) => [u.ad, u.satirToplami]);
+  if (diger > 0) satirlar.push([`Diğer ${kalemler.length - 8} ürün`, diger]);
+  const max = Math.max(...satirlar.map(([, t]) => t));
+  return `
+    <div class="alisveris-dagilim">
+      <p class="dagilim-baslik">Hangi ürüne ne kadar ödendi</p>
+      ${satirlar.map(([ad, t]) => `
+        <div class="dagilim-satir">
+          <span class="ad">${htmlKacis(ad)}</span><span class="tutar">₺${tlFmt(t)} <em>%${Math.round((t / toplam) * 100)}</em></span>
+          <span class="bar"><i style="width:${Math.max(3, (t / max) * 100).toFixed(1)}%"></i></span>
+        </div>`).join("")}
+    </div>`;
 }
 
 /* ---- Kayıtlı veriyi onar: eksik/bozuk alanlar uygulamayı çökertmesin ---- */
@@ -563,6 +817,7 @@ function MarketListemUygulama() {
   /* ---- Geçmiş alt sekmeleri, aylık özet, filtre ---- */
   const [gecmisSekme, setGecmisSekme] = useState("alisveris"); // "alisveris" | "fiyat" | "market"
   const [ozetAy, setOzetAy] = useState("");
+  const [fiyatAy, setFiyatAy] = useState(""); // fiyat değişimi özetinde seçili ay
   const [gFiltre, setGFiltre] = useState({ market: "", kategori: "", ay: "" });
   const filtreAktif = !!(gFiltre.market || gFiltre.kategori || gFiltre.ay);
 
@@ -570,6 +825,7 @@ function MarketListemUygulama() {
   const [adArama, setAdArama] = useState("");
   const [adSecili, setAdSecili] = useState([]);
   const [adDuzenle, setAdDuzenle] = useState(null);
+  const [adTur, setAdTur] = useState("urun"); // "urun" | "market"
   const [farkliAdlar, setFarkliAdlar] = useState([]);
   useEffect(() => {
     (async () => { try { const r = await window.storage.get("market-farkli-adlar", false); const v = JSON.parse((r && r.value) || "[]"); if (Array.isArray(v)) setFarkliAdlar(v); } catch (e) { /* yok */ } })();
@@ -1316,6 +1572,16 @@ function MarketListemUygulama() {
     const yeniAd = (yeniAdHam || "").trim();
     if (!yeniAd) { toastGoster("Önce bir ad seç ya da yaz"); return; }
     const g = anlikGoruntu();
+    if (adTur === "market") {
+      const r = marketleriDegistir({ arsiv: gecmisAlisverisler, urunler }, keys, yeniAd);
+      setGecmisAlisverisler(r.arsiv); setUrunler(r.urunler);
+      const set = new Set(keys);
+      setAdSecili((x) => x.filter((k) => !set.has(k)));
+      setAdDuzenle(null);
+      if (set.has((gFiltre.market || "").toLocaleLowerCase("tr"))) setGFiltre((f) => ({ ...f, market: "" }));
+      geriAlGoster(keys.length > 1 ? `${keys.length} market “${yeniAd}” olarak birleştirildi (${r.sayi} değişiklik)` : `Market adı “${yeniAd}” olarak düzeltildi (${r.sayi} değişiklik)`, g);
+      return;
+    }
     const r = adlariDegistir({ arsiv: gecmisAlisverisler, urunler, urunGecmisi }, keys, yeniAd);
     setGecmisAlisverisler(r.arsiv); setUrunler(r.urunler); setUrunGecmisi(r.urunGecmisi);
     const set = new Set(keys);
@@ -1333,7 +1599,7 @@ function MarketListemUygulama() {
       const yeni = !sec ? "" : sec.value === "__ozel" ? ((kutu.querySelector(".ad-ozel") || {}).value || "") : sec.value;
       adUygula(JSON.parse(t.dataset.keys || "[]"), yeni);
     } else if (eylem === "ad-farkli") {
-      const yeniListe = [...farkliAdlar, adGrupImzasi(JSON.parse(t.dataset.keys || "[]"))];
+      const yeniListe = [...farkliAdlar, (adTur === "market" ? "m:" : "") + adGrupImzasi(JSON.parse(t.dataset.keys || "[]"))];
       setFarkliAdlar(yeniListe);
       try { window.storage.set("market-farkli-adlar", JSON.stringify(yeniListe), false); } catch (err) { /* önemli değil */ }
       toastGoster("Tamam, bu adlar bir daha önerilmeyecek");
@@ -1341,6 +1607,7 @@ function MarketListemUygulama() {
       const k = t.dataset.key;
       setAdSecili((x) => (x.includes(k) ? x.filter((y) => y !== k) : [...x, k]));
     } else if (eylem === "ad-secim-temizle") setAdSecili([]);
+    else if (eylem === "ad-tur") { setAdTur(t.dataset.tur); setAdSecili([]); setAdDuzenle(null); setAdArama(""); }
     else if (eylem === "ad-duzenle-ac") setAdDuzenle(t.dataset.key);
     else if (eylem === "ad-duzenle-iptal") setAdDuzenle(null);
     else if (eylem === "ad-duzenle-kaydet") {
@@ -2057,9 +2324,29 @@ function MarketListemUygulama() {
   })();
   // Ürün adları ekranı (sadece o sekme açıkken hesaplanır)
   const adlarHTML = mod === "gecmis" && gecmisSekme === "adlar" ? (() => {
-    const liste = urunAdiIstatistik(gecmisAlisverisler, urunler, urunGecmisi);
-    return adlarEkraniHTML({ liste, gruplar: benzerAdGruplari(liste, farkliAdlar), arama: adArama, secili: adSecili, duzenlenen: adDuzenle });
+    const market = adTur === "market";
+    const liste = market ? marketIstatistik(gecmisAlisverisler, urunler) : urunAdiIstatistik(gecmisAlisverisler, urunler, urunGecmisi);
+    // "Bunlar farklı" listesi: market grupları "m:" önekiyle tutulur
+    const farkli = farkliAdlar.filter((x) => (market ? x.startsWith("m:") : !x.startsWith("m:"))).map((x) => (market ? x.slice(2) : x));
+    return adlarEkraniHTML({ liste, gruplar: benzerAdGruplari(liste, farkli, market ? marketlerBenzerMi : adlarBenzerMi), arama: adArama, secili: adSecili, duzenlenen: adDuzenle, tur: adTur });
   })() : "";
+  // Fiyat değişimi özetindeki düğmeler: ay değiştir / ürüne dokununca geçmişini aç
+  const fiyatOzetTikla = (e) => {
+    const t = e.target.closest && e.target.closest("[data-action]");
+    if (!t || t.disabled) return;
+    if (t.dataset.action === "fiyat-ay") setFiyatAy(t.dataset.ay);
+    else if (t.dataset.action === "fiyat-urun") {
+      const kk = t.dataset.ad.trim().toLocaleLowerCase("tr");
+      const bulunan = fiyatKarsilastirma.find((x) => x.ad.trim().toLocaleLowerCase("tr") === kk);
+      const ad = bulunan ? bulunan.ad : t.dataset.ad;
+      setKarsilastirmaArama("");
+      setAcikKarsilastirma(ad);
+      setTimeout(() => {
+        const hedef = [...document.querySelectorAll("[data-fiyat-ad]")].find((x) => x.dataset.fiyatAd === ad);
+        if (hedef) hedef.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 60);
+    }
+  };
   // Özet kartı içindeki düğmeler (ay değiştir)
   const ozetTikla = (e) => {
     const t = e.target.closest && e.target.closest("[data-action='ozet-ay']");
@@ -2155,6 +2442,31 @@ function MarketListemUygulama() {
         .ad-bos{ text-align:center; padding:18px 14px; font-size:12.5px; color:var(--ml-muted); background:var(--ml-card); border-radius:16px; box-shadow:var(--ml-golge); margin-bottom:10px; }
         .ad-bos small{ font-size:11px; }
         .ad-ipucu{ font-size:11.5px; color:var(--ml-muted); margin:0 2px 8px; }
+  .cubuk.artis i{ background:rgba(240,96,63,0.18); }
+        .cubuk.secili.artis i{ background:var(--ml-coral); }
+        .fo-grafik{ height:100px; padding-top:14px; }
+        .cubuk b{ font-size:9px; font-weight:700; color:var(--ml-muted); margin-bottom:3px; white-space:nowrap; }
+        .cubuk.secili b{ color:var(--ml-ink); }
+        .fo-satir{ width:100%; border:none; background:none; padding:4px 0; text-align:left; cursor:pointer; color:var(--ml-ink); font-family:inherit; }
+        .fo-alt{ grid-column:1 / -1; font-size:10px; color:var(--ml-muted); margin-top:-1px; }
+        .dagilim-satir .bar i.artis{ background:var(--ml-coral); }
+        .fo-not{ font-size:10.5px; color:var(--ml-muted); margin:10px 0 0; line-height:1.4; }
+        .ozet-toplam.pahali, .dagilim-satir .tutar.pahali { color: var(--ml-coral); }
+        .ozet-toplam.ucuz, .dagilim-satir .tutar.ucuz { color: var(--ml-green); }
+  .grafik-baslik{ font-size:9.5px; font-weight:700; letter-spacing:.05em; text-transform:uppercase; color:var(--ml-muted); margin:2px 4px 2px; }
+        .market-harcama{ border-radius:16px; background:var(--ml-card); box-shadow:var(--ml-golge); padding:12px 12px 6px; margin-bottom:10px; }
+        .mh-ust{ display:flex; flex-direction:column; gap:1px; margin:0 2px 8px; }
+        .mh-ust b{ font-size:14px; font-weight:750; color:var(--ml-ink); }
+        .mh-ust span{ font-size:11px; color:var(--ml-muted); }
+        .mh-tek{ font-size:11.5px; color:var(--ml-muted); padding:4px 2px 8px; }
+        .alisveris-dagilim{ border-radius:12px; background:var(--ml-soft); padding:10px 10px 4px; margin:0 0 10px; }
+        .alisveris-dagilim .dagilim-satir{ margin-bottom:6px; }
+        .alisveris-dagilim .bar{ background:var(--ml-card); }
+        .dagilim-satir .tutar em{ font-style:normal; font-weight:600; color:var(--ml-muted); font-size:10.5px; margin-left:3px; }
+        .ozet-kart .ml-grafik{ margin-top:12px; }
+        .ad-tur { display: flex; gap: 3px; padding: 3px; margin: 0 0 12px; background: var(--ml-soft); border-radius: 11px; }
+        .ad-tur button { flex: 1; border-radius: 8px; padding: 8px 4px; font-size: 12px; font-weight: 650; color: var(--ml-muted); }
+        .ad-tur button.active { background: ${SEC_MOR}; color: ${SEC_MOR_YAZI}; box-shadow: inset 0 0 0 1px rgba(110,82,240,0.28); }
         .ad-ozel, .ad-yeni { border-radius: 10px; border: 1px solid transparent; outline: none; background: var(--ml-soft); color: var(--ml-ink); }
         .ad-ozel:focus, .ad-yeni:focus { border-color: var(--ml-green); background: var(--ml-card); }
         .ml-filtre.dolu { border-color: var(--ml-green); color: var(--ml-green); font-weight: 650; }
@@ -2719,6 +3031,7 @@ function MarketListemUygulama() {
             )}
             {gecmisSekme === "fiyat" && Object.keys(urunFiyatGruplari).length > 0 && (
               <div className="mb-4">
+                <div onClick={fiyatOzetTikla} dangerouslySetInnerHTML={{ __html: fiyatOzetHTML(urunFiyatGruplari, fiyatAy) }} />
                 <h2 className="text-[12.5px] mb-2 px-0.5" style={{ fontWeight: 800, color: INK }}>Fiyat Karşılaştırması</h2>
                 <div className="relative mb-3">
                   <Search size={14} color={MUTED} className="absolute left-3 top-1/2 -translate-y-1/2" />
@@ -2780,7 +3093,7 @@ function MarketListemUygulama() {
                     const renk = arttiMi ? "#D14D3C" : azaldiMi ? GREEN : MUTED;
                     const acik = acikKarsilastirma === k.ad;
                     return (
-                      <div key={k.ad + idx} style={{ borderBottom: idx !== fiyatKarsilastirma.length - 1 ? `1px solid ${LINE}` : "none" }}>
+                      <div key={k.ad + idx} data-fiyat-ad={k.ad} style={{ borderBottom: idx !== fiyatKarsilastirma.length - 1 ? `1px solid ${LINE}` : "none" }}>
                         <button
                           onClick={() => setAcikKarsilastirma(acik ? null : k.ad)}
                           className="w-full flex items-center justify-between px-4 py-2.5"
@@ -2868,6 +3181,7 @@ function MarketListemUygulama() {
                 ))}
               </div>
             )}
+            {gFiltre.market && <div dangerouslySetInnerHTML={{ __html: marketHarcamaHTML(gecmisAlisverisler, gFiltre.market) }} />}
             <div className="flex items-center justify-between mb-2 px-0.5">
               <span className="text-[11px]" style={{ color: MUTED }}>
                 {filtreAktif && <>{filtreliArsiv.length} sonuç · <button onClick={() => setGFiltre({ market: "", kategori: "", ay: "" })} className="text-[11px]" style={{ color: GREEN, fontWeight: 700 }}>filtreyi temizle</button></>}
@@ -2982,6 +3296,7 @@ function MarketListemUygulama() {
                               </div>
                             );
                           })()}
+                          <div dangerouslySetInnerHTML={{ __html: alisverisDagilimHTML(a) }} />
                           <div className="flex items-center justify-between mb-1.5">
                             <span className="text-[9px]" style={{ color: MUTED, fontWeight: 600 }}>ÜRÜNLER</span>
                             <button
