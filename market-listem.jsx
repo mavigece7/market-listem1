@@ -292,6 +292,166 @@ function excelCSV(arsiv) {
   return "\uFEFF" + satirlar.map((r) => r.map(hucre).join(";")).join("\r\n");
 }
 
+/* ============ ÜRÜN ADLARI: benzerlerini bul, birleştir, düzelt ============ */
+// Karşılaştırma için adı sadeleştirir: büyük/küçük harf, Türkçe karakter, noktalama ve birim yazımı farkları silinir.
+// "Kayın Su 2x5LT" ve "kayın su 2 x 5 L" → "kayin su 2x5l"
+function adNormal(ad) {
+  return aramaMetni(ad)
+    .replace(/[×*]/g, "x")
+    .replace(/(\d)\s*[,.]\s*(\d)/g, "$1.$2")
+    .replace(/(\d)\s*x\s*(\d)/g, "$1x$2")
+    .replace(/(\d)\s*(litre|lt|l)\b/g, "$1l")
+    .replace(/(\d)\s*(kilogram|kilo|kg)\b/g, "$1kg")
+    .replace(/(\d)\s*(gram|gr|g)\b/g, "$1g")
+    .replace(/(\d)\s*(ml)\b/g, "$1ml")
+    .replace(/(\d)\s*(cl)\b/g, "$1cl")
+    .replace(/(\d)\s*(adet|ad)\b/g, "$1ad")
+    .replace(/(\d)\s*'?\s*(lü|lu|li|lı|luk|lik)\b/g, "$1li")
+    .replace(/[^a-z0-9.\s]/g, " ")
+    .replace(/\s+/g, " ").trim();
+}
+function adMesafe(a, b) { // Levenshtein
+  if (a === b) return 0;
+  if (Math.abs(a.length - b.length) > 2) return 99;
+  let onceki = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const simdiki = [i];
+    for (let j = 1; j <= b.length; j++) simdiki[j] = Math.min(onceki[j] + 1, simdiki[j - 1] + 1, onceki[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    onceki = simdiki;
+  }
+  return onceki[b.length];
+}
+function adlarBenzerMi(a, b) {
+  if (a.sikisik === b.sikisik || a.sirali === b.sirali) return true;
+  // Rakamlar farklıysa (1L / 5L, 250ml / 330ml) farklı ürün sayılır
+  if (a.rakamlar !== b.rakamlar) return false;
+  // "tuzlu / tuzsuz", "şekerli / şekersiz" gibi zıt anlamlı kelimeler farklı üründür
+  const ka = a.normal.split(" "), kb = b.normal.split(" ");
+  const sadeceA = ka.filter((k) => !kb.includes(k)), sadeceB = kb.filter((k) => !ka.includes(k));
+  const zit = (x, y) => /l[iu]k?$/.test(x) && /s[iu]z$/.test(y) && x.replace(/l[iu]k?$/, "") === y.replace(/s[iu]z$/, "");
+  if (sadeceA.some((x) => sadeceB.some((y) => zit(x, y) || zit(y, x)))) return false;
+  const uzun = Math.max(a.sikisik.length, b.sikisik.length);
+  if (Math.min(a.sikisik.length, b.sikisik.length) < 5) return false;
+  return adMesafe(a.sikisik, b.sikisik) <= (uzun >= 12 ? 2 : 1);
+}
+// Kayıtlardaki her farklı ürün adı için özet: kaç kez alındı, son fiyat, marketler
+function urunAdiIstatistik(arsiv, urunler, urunGecmisi) {
+  const harita = new Map();
+  const ekle = (u, tarih, market, sayilsin) => {
+    if (!u.ad || u.ad === "Ürün") return;
+    const key = u.ad.trim().toLocaleLowerCase("tr");
+    let v = harita.get(key);
+    if (!v) {
+      const n = adNormal(u.ad);
+      v = { key, ad: u.ad.trim(), adet: 0, birimler: new Set(), marketler: new Set(), son: null, sonT: -1, normal: n, sikisik: n.replace(/\s/g, ""), sirali: n.split(" ").sort().join(" "), rakamlar: (n.match(/\d+(\.\d+)?/g) || []).join("|") };
+      harita.set(key, v);
+    }
+    if (sayilsin) v.adet += 1;
+    if (u.birim) v.birimler.add(u.birim);
+    if (market) v.marketler.add(market);
+    const t = tarih ? new Date(tarih).getTime() : 0;
+    if (u.birimFiyati > 0 && t >= v.sonT) { v.sonT = t; v.son = u; v.ad = u.ad.trim(); }
+  };
+  arsiv.forEach((a) => a.urunler.forEach((u) => ekle(u, a.tarih, urunMarketi(u, a), true)));
+  urunler.forEach((u) => ekle(u, Date.now(), (u.marketAdi || "").trim(), true));
+  (urunGecmisi || []).forEach((n) => ekle({ ad: n }, 0, "", false));
+  return [...harita.values()];
+}
+function benzerAdGruplari(liste, farkliImzalar) {
+  const ana = liste.map((_, i) => i);
+  const bul = (i) => (ana[i] === i ? i : (ana[i] = bul(ana[i])));
+  for (let i = 0; i < liste.length; i++)
+    for (let j = i + 1; j < liste.length; j++)
+      if (adlarBenzerMi(liste[i], liste[j])) ana[bul(j)] = bul(i);
+  const gruplar = {};
+  liste.forEach((v, i) => { const r = bul(i); (gruplar[r] = gruplar[r] || []).push(v); });
+  const yasak = new Set(farkliImzalar || []);
+  return Object.values(gruplar)
+    .filter((g) => g.length > 1)
+    .map((g) => g.sort((a, b) => b.adet - a.adet || a.ad.localeCompare(b.ad, "tr")))
+    .filter((g) => !yasak.has(adGrupImzasi(g.map((v) => v.key))));
+}
+const adGrupImzasi = (keys) => [...keys].sort().join("|");
+function adBilgisi(v) {
+  const p = [];
+  p.push(v.adet ? `${v.adet} kayıt` : "sadece öneri listesinde");
+  if (v.son) p.push(`₺${tlFmt(v.son.birimFiyati)}/${v.son.birim === "gram" ? "kg" : "adet"}`);
+  if (v.marketler.size) p.push([...v.marketler].slice(0, 2).join(", ") + (v.marketler.size > 2 ? "…" : ""));
+  return p.join(" · ");
+}
+// Ekranın tamamı (HTML metni). Düğmeler data-action ile çalışır.
+function adlarEkraniHTML({ liste, gruplar, arama, secili, duzenlenen }) {
+  const seciliSet = new Set(secili || []);
+  const grupKarti = (g, gi, secimModu) => {
+    const birimFarkli = new Set(g.flatMap((v) => [...v.birimler])).size > 1;
+    return `
+      <div class="ad-grup" data-grup="${gi}">
+        ${g.map((v, i) => `
+          <label class="ad-secenek">
+            <input type="radio" name="adg-${gi}" value="${htmlKacis(v.ad)}" ${i === 0 ? "checked" : ""} />
+            <span class="ad-metin"><b>${htmlKacis(v.ad)}</b><small>${adBilgisi(v)}</small></span>
+          </label>`).join("")}
+        <label class="ad-secenek">
+          <input type="radio" name="adg-${gi}" value="__ozel" />
+          <input type="text" class="ad-ozel" placeholder="ya da doğru adı kendin yaz" autocomplete="off" />
+        </label>
+        ${birimFarkli ? `<div class="ad-uyari">Dikkat: bu adların bazıları gram, bazıları adet ile kaydedilmiş. Birleştirince fiyat karşılaştırmasında aynı ürün sayılırlar.</div>` : ""}
+        <div class="ad-butonlar">
+          ${secimModu
+            ? `<button class="ad-ikincil" data-action="ad-secim-temizle">Seçimi bırak</button>`
+            : `<button class="ad-ikincil" data-action="ad-farkli" data-keys="${htmlKacis(JSON.stringify(g.map((v) => v.key)))}">Bunlar farklı</button>`}
+          <button class="ad-ana" data-action="ad-birlestir" data-keys="${htmlKacis(JSON.stringify(g.map((v) => v.key)))}">Seçili adla birleştir</button>
+        </div>
+      </div>`;
+  };
+  const q = (arama || "").trim();
+  const filtreli = liste.filter((v) => !q || aramaEslesir(v.ad, q)).sort((a, b) => a.ad.localeCompare(b.ad, "tr"));
+  const seciliVeriler = liste.filter((v) => seciliSet.has(v.key)).sort((a, b) => b.adet - a.adet);
+  return `
+    <p class="ad-aciklama">Aynı ürün farklı yazıldıysa (ör. "Kayın Su 2x5L" / "kayın su 2x5lt") fiyat geçmişi bölünür. Burada birleştirdiğin adlar tüm geçmişte, listede ve önerilerde tek ada dönüşür.</p>
+    <p class="ad-baslik">Benzer görünenler ${gruplar.length ? `<span>${gruplar.length} grup</span>` : ""}</p>
+    ${gruplar.length ? gruplar.map((g, gi) => grupKarti(g, gi, false)).join("") : `<div class="ad-bos">Birbirine benzeyen ad bulunamadı 👍<br><small>Gözden kaçan varsa aşağıdaki listeden seçerek birleştirebilirsin.</small></div>`}
+
+    <p class="ad-baslik" style="margin-top:18px;">Tüm ürün adları <span>${liste.length}</span></p>
+    <p class="ad-aciklama" style="margin-top:-4px;">Düzeltmek için ✏️'ye dokun. Birleştirmek istediklerini soldaki kutularla seç.</p>
+    ${seciliVeriler.length >= 2 ? `<p class="ad-baslik" style="margin-top:4px;">Seçtiklerin <span>${seciliVeriler.length}</span></p>${grupKarti(seciliVeriler, "s", true)}` : seciliVeriler.length === 1 ? `<div class="ad-ipucu">Birleştirmek için en az bir ad daha seç.</div>` : ""}
+    <div class="ad-liste">
+      ${filtreli.length ? filtreli.map((v) => duzenlenen === v.key ? `
+        <div class="ad-satir duzenle">
+          <input type="text" class="ad-yeni" value="${htmlKacis(v.ad)}" autocomplete="off" />
+          <button class="ad-ikincil" data-action="ad-duzenle-iptal">Vazgeç</button>
+          <button class="ad-ana" data-action="ad-duzenle-kaydet" data-key="${htmlKacis(v.key)}">Kaydet</button>
+        </div>` : `
+        <div class="ad-satir">
+          <button class="ad-kutu ${seciliSet.has(v.key) ? "dolu" : ""}" data-action="ad-sec" data-key="${htmlKacis(v.key)}" aria-label="Seç" aria-pressed="${seciliSet.has(v.key)}">${seciliSet.has(v.key) ? "✓" : ""}</button>
+          <span class="ad-metin"><b>${htmlKacis(v.ad)}</b><small>${adBilgisi(v)}</small></span>
+          <button class="ad-kalem" data-action="ad-duzenle-ac" data-key="${htmlKacis(v.key)}" aria-label="Adı düzelt">✏️</button>
+        </div>`).join("") : `<div class="ad-bos">“${htmlKacis(q)}” ile eşleşen ad yok.</div>`}
+    </div>`;
+}
+// Seçili adları tek ada çevirir; verinin yeni halini döner (kaç kayıt değişti bilgisiyle)
+function adlariDegistir({ arsiv, urunler, urunGecmisi }, keys, yeniAdHam) {
+  const yeniAd = (yeniAdHam || "").trim().replace(/\s+/g, " ");
+  const set = new Set(keys);
+  let sayi = 0;
+  const degistir = (u) => {
+    if (u.ad && set.has(u.ad.trim().toLocaleLowerCase("tr")) && u.ad !== yeniAd) { sayi++; return { ...u, ad: yeniAd }; }
+    return u;
+  };
+  const yeniArsiv = arsiv.map((a) => ({ ...a, urunler: a.urunler.map(degistir) }));
+  const yeniUrunler = urunler.map(degistir);
+  const yk = yeniAd.toLocaleLowerCase("tr");
+  let eklendi = false;
+  const yeniGecmis = [];
+  (urunGecmisi || []).forEach((n) => {
+    const k = n.trim().toLocaleLowerCase("tr");
+    if (set.has(k) || k === yk) { if (!eklendi) { yeniGecmis.push(yeniAd); eklendi = true; } }
+    else yeniGecmis.push(n);
+  });
+  if (!eklendi) yeniGecmis.unshift(yeniAd);
+  return { arsiv: yeniArsiv, urunler: yeniUrunler, urunGecmisi: yeniGecmis, sayi };
+}
+
 /* ---- Kayıtlı veriyi onar: eksik/bozuk alanlar uygulamayı çökertmesin ---- */
 const sayi = (x, varsayilan = 0) => { const n = Number(x); return Number.isFinite(n) ? n : varsayilan; };
 const urunOnar = (u, i) => {
@@ -405,6 +565,15 @@ function MarketListemUygulama() {
   const [ozetAy, setOzetAy] = useState("");
   const [gFiltre, setGFiltre] = useState({ market: "", kategori: "", ay: "" });
   const filtreAktif = !!(gFiltre.market || gFiltre.kategori || gFiltre.ay);
+
+  /* ---- Ürün adları ekranı ---- */
+  const [adArama, setAdArama] = useState("");
+  const [adSecili, setAdSecili] = useState([]);
+  const [adDuzenle, setAdDuzenle] = useState(null);
+  const [farkliAdlar, setFarkliAdlar] = useState([]);
+  useEffect(() => {
+    (async () => { try { const r = await window.storage.get("market-farkli-adlar", false); const v = JSON.parse((r && r.value) || "[]"); if (Array.isArray(v)) setFarkliAdlar(v); } catch (e) { /* yok */ } })();
+  }, []);
 
   /* ---- Geri al ---- */
   const [geriAl, setGeriAl] = useState(null); // { mesaj, goruntu }
@@ -819,11 +988,12 @@ function MarketListemUygulama() {
     setKkKural(k.kural || "her_cekim");
   };
 
-  const anlikGoruntu = () => ({ urunler, gecmisAlisverisler, kartKampanyalari, kuralTipleri });
+  const anlikGoruntu = () => ({ urunler, gecmisAlisverisler, kartKampanyalari, kuralTipleri, urunGecmisi });
   const geriAlUygula = () => {
     if (!geriAl) return;
     const g = geriAl.goruntu;
     setUrunler(g.urunler); setGecmisAlisverisler(g.gecmisAlisverisler); setKartKampanyalari(g.kartKampanyalari); setKuralTipleri(g.kuralTipleri);
+    if (g.urunGecmisi) setUrunGecmisi(g.urunGecmisi);
     setArsivDraft(null);
     setGeriAl(null);
     toastGoster("↺ Geri alındı");
@@ -1140,6 +1310,50 @@ function MarketListemUygulama() {
       document.getElementById(`arsiv-kayit-${trip.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
     }, 80);
   };
+
+  // Seçili adları tek ada çevir (tüm geçmişte, listede ve önerilerde)
+  const adUygula = (keys, yeniAdHam) => {
+    const yeniAd = (yeniAdHam || "").trim();
+    if (!yeniAd) { toastGoster("Önce bir ad seç ya da yaz"); return; }
+    const g = anlikGoruntu();
+    const r = adlariDegistir({ arsiv: gecmisAlisverisler, urunler, urunGecmisi }, keys, yeniAd);
+    setGecmisAlisverisler(r.arsiv); setUrunler(r.urunler); setUrunGecmisi(r.urunGecmisi);
+    const set = new Set(keys);
+    setAdSecili((x) => x.filter((k) => !set.has(k)));
+    setAdDuzenle(null);
+    geriAlGoster(keys.length > 1 ? `${keys.length} ad “${yeniAd}” olarak birleştirildi (${r.sayi} kayıt)` : `Ad “${yeniAd}” olarak düzeltildi (${r.sayi} kayıt)`, g);
+  };
+  const adlarTikla = (e) => {
+    const t = e.target.closest && e.target.closest("[data-action]");
+    if (!t) return;
+    const eylem = t.dataset.action;
+    if (eylem === "ad-birlestir") {
+      const kutu = t.closest(".ad-grup");
+      const sec = kutu && kutu.querySelector("input[type=radio]:checked");
+      const yeni = !sec ? "" : sec.value === "__ozel" ? ((kutu.querySelector(".ad-ozel") || {}).value || "") : sec.value;
+      adUygula(JSON.parse(t.dataset.keys || "[]"), yeni);
+    } else if (eylem === "ad-farkli") {
+      const yeniListe = [...farkliAdlar, adGrupImzasi(JSON.parse(t.dataset.keys || "[]"))];
+      setFarkliAdlar(yeniListe);
+      try { window.storage.set("market-farkli-adlar", JSON.stringify(yeniListe), false); } catch (err) { /* önemli değil */ }
+      toastGoster("Tamam, bu adlar bir daha önerilmeyecek");
+    } else if (eylem === "ad-sec") {
+      const k = t.dataset.key;
+      setAdSecili((x) => (x.includes(k) ? x.filter((y) => y !== k) : [...x, k]));
+    } else if (eylem === "ad-secim-temizle") setAdSecili([]);
+    else if (eylem === "ad-duzenle-ac") setAdDuzenle(t.dataset.key);
+    else if (eylem === "ad-duzenle-iptal") setAdDuzenle(null);
+    else if (eylem === "ad-duzenle-kaydet") {
+      const yeni = ((t.closest(".ad-satir") || document).querySelector(".ad-yeni") || {}).value || "";
+      const eski = t.dataset.key, hedef = yeni.trim().toLocaleLowerCase("tr");
+      adUygula(hedef && hedef !== eski ? [eski, hedef] : [eski], yeni); // yeni ad başka bir kayıtlı adla aynıysa ikisi birleşir
+    }
+  };
+  useEffect(() => {
+    if (!adDuzenle) return;
+    const i = document.querySelector(".ad-yeni");
+    if (i) { i.focus(); i.select(); }
+  }, [adDuzenle]);
 
   const tekrarAl = (a) => {
     if (!a || !a.urunler.length) return;
@@ -1841,6 +2055,11 @@ function MarketListemUygulama() {
     });
     return { marketler: [...marketler].sort((x, y) => x.localeCompare(y, "tr")), aylar: [...aylar].sort().reverse() };
   })();
+  // Ürün adları ekranı (sadece o sekme açıkken hesaplanır)
+  const adlarHTML = mod === "gecmis" && gecmisSekme === "adlar" ? (() => {
+    const liste = urunAdiIstatistik(gecmisAlisverisler, urunler, urunGecmisi);
+    return adlarEkraniHTML({ liste, gruplar: benzerAdGruplari(liste, farkliAdlar), arama: adArama, secili: adSecili, duzenlenen: adDuzenle });
+  })() : "";
   // Özet kartı içindeki düğmeler (ay değiştir)
   const ozetTikla = (e) => {
     const t = e.target.closest && e.target.closest("[data-action='ozet-ay']");
@@ -1908,6 +2127,36 @@ function MarketListemUygulama() {
         .fiyat-ipucu { margin-top: -4px; margin-bottom: 10px; border-radius: 12px; padding: 8px 11px; font-size: 11.5px; line-height: 1.45; background: var(--ml-soft); color: var(--ml-muted); }
         .fiyat-ipucu b { color: var(--ml-ink); }
         .ml-filtre { flex: 1; min-width: 0; font-size: 12.5px; padding: 7px 20px 7px 8px; border-radius: 10px; border: 1px solid var(--ml-line); background: var(--ml-card); color: var(--ml-ink); -webkit-appearance: none; appearance: none; background-image: linear-gradient(45deg,transparent 50%,var(--ml-muted) 50%),linear-gradient(135deg,var(--ml-muted) 50%,transparent 50%); background-position: calc(100% - 13px) 52%, calc(100% - 9px) 52%; background-size: 4px 4px; background-repeat: no-repeat; }
+  .ad-aciklama{ font-size:11.5px; color:var(--ml-muted); line-height:1.45; margin:0 2px 12px; }
+        .ad-baslik{ font-size:13px; font-weight:780; margin:0 2px 8px; display:flex; align-items:center; gap:6px; }
+        .ad-baslik span{ font-size:10.5px; font-weight:700; padding:2px 7px; border-radius:999px; background:var(--ml-green-soft); color:var(--ml-green); }
+        .ad-grup{ border-radius:16px; background:var(--ml-card); box-shadow:var(--ml-golge); padding:6px; margin-bottom:10px; }
+        .ad-secenek{ display:flex; align-items:center; gap:10px; padding:8px 8px; border-radius:11px; cursor:pointer; }
+        .ad-secenek:has(input[type=radio]:checked){ background:var(--ml-sec-yesil); }
+        .ad-secenek input[type=radio]{ width:18px; height:18px; accent-color:var(--ml-green); flex-shrink:0; margin:0; }
+        .ad-metin{ display:flex; flex-direction:column; min-width:0; flex:1; }
+        .ad-metin b{ font-size:13px; font-weight:650; color:var(--ml-ink); word-break:break-word; }
+        .ad-metin small{ font-size:10.5px; color:var(--ml-muted); margin-top:1px; }
+        .ad-ozel{ flex:1; min-width:0; font-size:14px !important; padding:8px 10px !important; }
+        .ad-uyari{ margin:4px 8px 2px; font-size:11px; line-height:1.4; color:var(--ml-coral); background:rgba(240,96,63,0.12); border-radius:9px; padding:7px 9px; }
+        .ad-butonlar{ display:flex; gap:6px; padding:6px 4px 2px; }
+        .ad-butonlar button, .ad-satir.duzenle button{ flex:1; border:none; border-radius:10px; padding:10px 8px; font-size:12px; font-weight:750; cursor:pointer; }
+        .ad-ana{ background:var(--ml-green); color:#fff; }
+        .ad-ikincil{ background:var(--ml-soft); color:var(--ml-ink); }
+        .ad-liste{ border-radius:16px; overflow:hidden; background:var(--ml-card); box-shadow:var(--ml-golge); margin-bottom:20px; }
+        .ad-satir{ display:flex; align-items:center; gap:10px; padding:9px 12px; border-bottom:1px solid var(--ml-line); }
+        .ad-satir:last-child{ border-bottom:none; }
+        .ad-satir.duzenle{ gap:6px; }
+        .ad-satir.duzenle .ad-yeni{ flex:2; min-width:0; font-size:14px !important; padding:8px 10px !important; }
+        .ad-satir.duzenle button{ flex:0 0 auto; padding:9px 11px; }
+        .ad-kutu{ width:22px; height:22px; border-radius:7px; border:2px solid var(--ml-line); background:var(--ml-card); color:#fff; font-size:12px; font-weight:900; flex-shrink:0; cursor:pointer; padding:0; display:flex; align-items:center; justify-content:center; }
+        .ad-kutu.dolu{ background:var(--ml-green); border-color:var(--ml-green); }
+        .ad-kalem{ border:none; background:none; font-size:14px; padding:4px 6px; cursor:pointer; border-radius:8px; flex-shrink:0; }
+        .ad-bos{ text-align:center; padding:18px 14px; font-size:12.5px; color:var(--ml-muted); background:var(--ml-card); border-radius:16px; box-shadow:var(--ml-golge); margin-bottom:10px; }
+        .ad-bos small{ font-size:11px; }
+        .ad-ipucu{ font-size:11.5px; color:var(--ml-muted); margin:0 2px 8px; }
+        .ad-ozel, .ad-yeni { border-radius: 10px; border: 1px solid transparent; outline: none; background: var(--ml-soft); color: var(--ml-ink); }
+        .ad-ozel:focus, .ad-yeni:focus { border-color: var(--ml-green); background: var(--ml-card); }
         .ml-filtre.dolu { border-color: var(--ml-green); color: var(--ml-green); font-weight: 650; }
         .ml-segment.kucuk button { min-height: 38px; font-size: 10.5px; padding: 4px 5px; }
       `}</style>
@@ -2427,11 +2676,44 @@ function MarketListemUygulama() {
         {mod === "gecmis" && (
           <div className="mx-4">
             <div className="ml-segment mb-3" role="tablist">
-              {[["alisveris", "Alışverişler"], ["fiyat", "Fiyatlar"], ["market", "Marketler"]].map(([k, l]) => (
+              {[["alisveris", "Alışverişler"], ["fiyat", "Fiyatlar"], ["market", "Marketler"], ["adlar", "Adlar"]].map(([k, l]) => (
                 <button key={k} onClick={() => { setGecmisSekme(k); setAcikAlisveris(null); }} className={gecmisSekme === k ? "aktif" : ""} style={{ minHeight: 36 }}>{l}</button>
               ))}
             </div>
             {gecmisSekme === "market" && <div dangerouslySetInnerHTML={{ __html: marketKarsilastirmaHTML(urunFiyatGruplari) }} />}
+            {gecmisSekme === "adlar" && (
+              <>
+                <div className="relative mb-3">
+                  <Search size={14} color={MUTED} className="absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="search"
+                    value={adArama}
+                    onChange={(e) => setAdArama(e.target.value)}
+                    placeholder="Ad ara"
+                    className="w-full text-[14px] py-2.5 pl-9 pr-3 rounded-xl outline-none"
+                    style={{ background: CARD, color: INK, border: `1px solid ${LINE}` }}
+                  />
+                </div>
+                <div
+                  onClick={adlarTikla}
+                  onFocus={(e) => {
+                    // "Doğru adı kendin yaz" kutusuna dokununca yanındaki seçenek seçilsin
+                    if (e.target.classList && e.target.classList.contains("ad-ozel")) {
+                      const r = e.target.closest(".ad-secenek") && e.target.closest(".ad-secenek").querySelector("input[type=radio]");
+                      if (r) r.checked = true;
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && e.target.classList && e.target.classList.contains("ad-yeni")) {
+                      e.preventDefault();
+                      const b = e.target.closest(".ad-satir") && e.target.closest(".ad-satir").querySelector('[data-action="ad-duzenle-kaydet"]');
+                      if (b) b.click();
+                    }
+                  }}
+                  dangerouslySetInnerHTML={{ __html: adlarHTML }}
+                />
+              </>
+            )}
             {gecmisSekme === "fiyat" && Object.keys(urunFiyatGruplari).length === 0 && (
               <div className="ml-bos"><b>Henüz fiyat geçmişi yok</b>Alışverişlerini kaydettikçe ürünlerin fiyat değişimleri burada görünür.</div>
             )}
