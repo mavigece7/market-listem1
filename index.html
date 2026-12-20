@@ -82,9 +82,14 @@
   .field label, .alan-etiket{font-size:9.5px; color:var(--muted); font-weight:700; letter-spacing:0.04em; text-transform:uppercase; padding-left:2px; display:block; margin-bottom:4px;}
   .field input{font-size:16px; font-weight:650;}
   .segment{display:flex; gap:3px; padding:3px; background:var(--soft); border-radius:11px; margin-top:10px;}
-  .segment button{flex:1; border:none; background:none; border-radius:8px; padding:7px 6px; font-size:11.5px; font-weight:650; color:var(--muted); cursor:pointer; line-height:1.2;}
-  .segment button.active{background:#fff; color:var(--ink); box-shadow:0 1px 3px rgba(22,36,28,0.12);}
+  /* Seçim kutuları: seçili olan pastel renkle belli olur; yükseklik sabit, yazı uzunluğu değişince menü kaymaz */
+  .segment button{flex:1; min-width:0; min-height:44px; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; border:none; background:none; border-radius:8px; padding:5px 6px; font-size:11.5px; font-weight:650; color:var(--muted); cursor:pointer; line-height:1.2; transition:background .15s, color .15s, box-shadow .15s;}
   .segment button small{display:block; font-size:9.5px; font-weight:500; color:var(--faint); margin-top:1px;}
+  .segment button.active{background:#D6F0E1; color:#145C45; box-shadow:inset 0 0 0 1px rgba(31,122,92,0.28);}
+  .segment button.active small{color:#3D8A6E;}
+  .segment.fiyat button.active{background:#E3E1FB; color:#4535A8; box-shadow:inset 0 0 0 1px rgba(110,82,240,0.28);}
+  .segment.kucuk{margin-top:6px; background:#fff;}
+  .segment.kucuk button{min-height:38px; font-size:10.5px; padding:4px 5px;}
   .unit-toggle{display:flex; gap:8px; margin-top:10px;}
   .unit-btn{flex:1; border:none; border-radius:12px; padding:8px; background:var(--soft); color:var(--ink); cursor:pointer; text-align:left;}
   .unit-btn.active{background:var(--green); color:#fff;}
@@ -109,6 +114,12 @@
   #edit-banner{display:none; align-items:center; justify-content:space-between; margin-bottom:10px; padding:7px 10px; border-radius:var(--r-md); background:var(--coral-soft);}
   #edit-banner span{font-size:11.5px; color:var(--coral); font-weight:700;}
   #edit-banner button{background:none; border:none; color:var(--coral); font-weight:700; font-size:11px; cursor:pointer;}
+  .oneri-kutu{display:none; position:absolute; left:0; right:0; top:calc(100% + 4px); z-index:5; background:#fff; border-radius:var(--r-md); overflow:hidden; box-shadow:0 10px 28px -8px rgba(22,36,28,0.3); border:1px solid var(--line);}
+  .oneri-kutu.acik{display:block;}
+  .oneri-kutu button{width:100%; display:flex; align-items:center; justify-content:space-between; gap:8px; padding:10px 12px; border:none; border-bottom:1px solid var(--line); background:none; text-align:left; font-size:13.5px; color:var(--ink); cursor:pointer;}
+  .oneri-kutu button:last-child{border-bottom:none;}
+  .oneri-kutu button:active{background:var(--soft);}
+  .oneri-kutu small{font-size:10.5px; color:var(--muted); flex-shrink:0;}
   .datalist-hint{font-size:9.5px; color:var(--faint); margin-top:4px; padding-left:2px;}
 
   /* ---- Alttan açılan form ---- */
@@ -116,6 +127,11 @@
   .sheet.acik{display:block;}
   .sheet-perde{position:absolute; inset:0; background:rgba(22,36,28,0.38);}
   .sheet-panel{position:absolute; left:0; right:0; bottom:0; margin:0 auto; max-width:440px; max-height:calc(100% - 24px - env(safe-area-inset-top, 0px)); overflow-y:auto; -webkit-overflow-scrolling:touch; overscroll-behavior:contain; background:var(--card); border-radius:22px 22px 0 0; padding:6px 16px calc(16px + env(safe-area-inset-bottom, 0px)); box-shadow:0 -12px 40px -12px rgba(22,36,28,0.35);}
+  /* Pencere yüksekliği sabit: seçim değişince (ör. Gram → Adet) içerik yukarı/aşağı kaymaz; "Listeye ekle" hep en altta */
+  #form-sheet .sheet-panel{display:flex; flex-direction:column; min-height:min(calc(640px + env(safe-area-inset-bottom, 0px)), calc(100% - 24px - env(safe-area-inset-top, 0px)));}
+  #form-sheet .sheet-panel > *{flex-shrink:0;}
+  #form-sheet #submit-btn{margin-top:auto;}
+  #form-sheet #preview-box{margin-bottom:12px;}
   .sheet.giris .sheet-perde{animation:perdeGir .2s ease-out;}
   .sheet.giris .sheet-panel{animation:panelGir .26s cubic-bezier(.2,.9,.3,1);}
   @keyframes perdeGir{from{opacity:0}to{opacity:1}}
@@ -497,6 +513,24 @@ function birimFiyatiHesapla(fiyat, miktar, birim) {
   return birim === "gram" ? (fiyat / miktar) * 1000 : fiyat / miktar;
 }
 
+// Arama: yazılan kelimelerin hepsi addaki herhangi bir yerde geçiyorsa eşleşir; kelime sırası önemli değil.
+// ("su kayın" → "Kayın Su 2x5L" bulunur.) Büyük/küçük harf ve Türkçe karakterler dikkate alınmaz ("kayin" de "Kayın"ı bulur).
+function aramaMetni(s) {
+  return String(s || "").toLocaleLowerCase("tr").replace(/[âä]/g, "a").replace(/[îıï]/g, "i").replace(/[ûü]/g, "u").replace(/ş/g, "s").replace(/ğ/g, "g").replace(/ç/g, "c").replace(/ö/g, "o").replace(/\s+/g, " ").trim();
+}
+function aramaEslesir(metin, sorgu) {
+  const m = aramaMetni(metin);
+  const kelimeler = aramaMetni(sorgu).split(" ").filter(Boolean);
+  return kelimeler.length > 0 && kelimeler.every((k) => m.includes(k));
+}
+// Sıralama puanı: ad sorguyla başlıyorsa önce, kelime başlarıyla eşleşiyorsa sonra, kalanlar en sonda.
+function aramaPuani(metin, sorgu) {
+  const m = aramaMetni(metin), q = aramaMetni(sorgu);
+  if (m.startsWith(q)) return 0;
+  const kelimeBaslari = q.split(" ").every((k) => m.split(/[\s\-\/(),.]+/).some((w) => w.startsWith(k)));
+  return kelimeBaslari ? 1 : 2;
+}
+
 function tumUrunKayitlari() {
   const kayitlar = {};
   const listeler = [...S.arsiv.map(a => ({ tarih: a.tarih, urunler: a.urunler })), { tarih: new Date().toISOString(), urunler: S.urunler }];
@@ -561,7 +595,7 @@ function karsilastirmaAramaSonucu(arama) {
   if (!q) return [];
   const gruplar = urunFiyatGruplari();
   return Object.entries(gruplar)
-    .filter(([key]) => key.includes(q))
+    .filter(([key, kayitlar]) => aramaEslesir(key, q) || aramaEslesir(kayitlar[kayitlar.length - 1].ad, q))
     .map(([, kayitlar]) => ({
       ad: kayitlar[kayitlar.length - 1].ad,
       kayitlar: [...kayitlar].sort((a, b) => new Date(b.tarih) - new Date(a.tarih)),
@@ -693,8 +727,8 @@ function formHTML() {
   const adetToplam = S.birim === "adet" && S.girisModu === "toplam";
   return `
     <div style="position:relative;">
-      <input type="text" id="ad-input" list="urun-datalist" placeholder="Ürün adı" autocomplete="off" enterkeyhint="next" />
-      <datalist id="urun-datalist"></datalist>
+      <input type="text" id="ad-input" placeholder="Ürün adı" autocomplete="off" autocorrect="off" autocapitalize="sentences" spellcheck="false" enterkeyhint="next" />
+      <div id="oneri-kutu" class="oneri-kutu" role="listbox"></div>
     </div>
     <div class="datalist-hint">Yazarken önceki alışverişlerinden öneriler çıkar</div>
 
@@ -707,7 +741,7 @@ function formHTML() {
       <button class="${S.birim==="gram"?"active":""}" data-action="birim" data-birim="gram">Gram ile<small>tavuk, meyve…</small></button>
       <button class="${S.birim==="adet"?"active":""}" data-action="birim" data-birim="adet">Adet ile<small>koli, paket…</small></button>
     </div>
-    <div class="segment" style="margin-top:6px;">
+    <div class="segment fiyat" style="margin-top:6px;">
       <button class="${S.girisModu==="toplam"?"active":""}" data-action="giris-modu" data-modu="toplam">${S.birim==="adet"?"Hepsine ödediğim toplamı biliyorum":"Toplam fiyatı biliyorum"}</button>
       <button class="${S.girisModu==="birimFiyati"?"active":""}" data-action="giris-modu" data-modu="birimFiyati">${S.birim==="gram"?"Kg fiyatını biliyorum":"Bir paketin fiyatını biliyorum"}</button>
     </div>
@@ -998,6 +1032,11 @@ function bindForm() {
   const fiyatInput = document.getElementById("fiyat-input");
   const kgFiyatInput = document.getElementById("kg-fiyat-input");
 
+  // Öneri listesi (kelime sırasından bağımsız arama)
+  adInput.addEventListener("input", () => onerileriGoster(adInput.value));
+  adInput.addEventListener("blur", () => setTimeout(() => onerileriGoster(""), 150));
+  adInput.addEventListener("keydown", (e) => { if (e.key === "Escape") onerileriGoster(""); });
+
   adInput.addEventListener("input", () => {
     const kayit = tumUrunKayitlari()[adInput.value.trim().toLocaleLowerCase("tr")];
     if (kayit && adInput.value.trim().toLocaleLowerCase("tr") === kayit.ad.toLocaleLowerCase("tr")) {
@@ -1021,6 +1060,50 @@ function bindForm() {
   if (kgFiyatInput) kgFiyatInput.addEventListener("input", (e) => { S.kgFiyati = e.target.value; renderPreview(); });
   miktarInput.addEventListener("input", renderPreview);
 }
+
+let sonOneriler = [];
+function oneriListesi(sorgu) {
+  const q = aramaMetni(sorgu);
+  if (!q) return [];
+  const kayitlar = tumUrunKayitlari();
+  const isimler = new Map();
+  Object.values(kayitlar).forEach(k => isimler.set(k.ad.toLocaleLowerCase("tr"), k.ad));
+  S.urunGecmisi.forEach(n => { if (!isimler.has(n.toLocaleLowerCase("tr"))) isimler.set(n.toLocaleLowerCase("tr"), n); });
+  return Array.from(isimler.values())
+    .filter(n => aramaEslesir(n, q) && aramaMetni(n) !== q)
+    .sort((a, b) => aramaPuani(a, q) - aramaPuani(b, q) || a.localeCompare(b, "tr"))
+    .slice(0, 6);
+}
+function onerileriGoster(sorgu) {
+  const kutu = document.getElementById("oneri-kutu");
+  if (!kutu) return;
+  sonOneriler = oneriListesi(sorgu);
+  if (sonOneriler.length === 0) { kutu.innerHTML = ""; kutu.classList.remove("acik"); return; }
+  const kayitlar = tumUrunKayitlari();
+  kutu.innerHTML = sonOneriler.map((n, i) => {
+    const k = kayitlar[n.trim().toLocaleLowerCase("tr")];
+    return `<button type="button" role="option" data-oneri="${i}">
+      <span>${esc(n)}</span>
+      ${k ? `<small>₺${paraFmt(k.fiyat)} / ${k.birim==="gram" ? `${miktarFmt(k.miktar)} g` : `${miktarFmt(k.miktar)} adet`}</small>` : ""}
+    </button>`;
+  }).join("");
+  kutu.classList.add("acik");
+}
+function oneriSec(i) {
+  const isim = sonOneriler[i];
+  const adInput = document.getElementById("ad-input");
+  if (!isim || !adInput) return;
+  onerileriGoster("");
+  adInput.value = isim;
+  // Kayıtlı ürünse fiyat, gramaj ve giriş şekli otomatik doldurulur (ad kutusunun kendi dinleyicisi yapar)
+  adInput.dispatchEvent(new Event("input", { bubbles: true }));
+  onerileriGoster("");
+}
+// Öneriye dokununca kutu odaktan çıkmadan seçilsin (mobilde de)
+document.addEventListener("pointerdown", (e) => {
+  const b = e.target.closest && e.target.closest("[data-oneri]");
+  if (b) { e.preventDefault(); oneriSec(Number(b.dataset.oneri)); }
+});
 
 function formDegerleri() {
   const ad = document.getElementById("ad-input")?.value || "";
@@ -1075,7 +1158,7 @@ function renderPreview() {
       <span>${S.birim==="gram"?"Kilogram fiyatı":"Birim (tane) fiyatı"}</span>
       <span style="color:${bf?"var(--green)":"var(--muted)"}">${bf?`₺${paraFmt(bf)} / ${S.birim==="gram"?"kg":"adet"}`:"—"}</span>
     </div>
-    ${S.kacTane>1 && satirToplami ? `
+    ${S.kacTane>=1 && satirToplami ? `
     <div class="preview-sub">
       <span>${S.kacTane} tane toplamı</span>
       <span>₺${paraFmt(satirToplami)}</span>
@@ -1190,7 +1273,7 @@ function renderList() {
   const el = document.getElementById("urun-listesi");
   if (!el) return;
   const q = S.arama.trim().toLocaleLowerCase("tr");
-  const gosterilecek = q ? S.urunler.filter(u => (u.ad || "").toLocaleLowerCase("tr").includes(q)) : S.urunler;
+  const gosterilecek = q ? S.urunler.filter(u => aramaEslesir(u.ad, q) || aramaEslesir(u.marketAdi, q)) : S.urunler;
 
   if (gosterilecek.length === 0) {
     el.innerHTML = S.urunler.length > 0
@@ -1691,7 +1774,7 @@ function arsivDraftOnizlemeHTML(d) {
         <span>${d.birim==="gram"?"Kilogram fiyatı":"Birim (tane) fiyatı"}</span>
         <span style="color:${bf?"var(--green)":"var(--muted)"}">${bf?`₺${paraFmt(bf)} / ${d.birim==="gram"?"kg":"adet"}`:"—"}</span>
       </div>
-      ${kacTane>1 && satirToplami ? `
+      ${kacTane>=1 && satirToplami ? `
       <div class="preview-sub">
         <span>${kacTane} tane toplamı</span>
         <span>₺${paraFmt(satirToplami)}</span>
@@ -1706,14 +1789,12 @@ function renderArsivDraftKutusu(d) {
   return `
     <div class="arsiv-edit-box">
       <input type="text" id="arsiv-draft-ad" value="${esc(d.ad)}" placeholder="Ürün adı" style="width:100%; font-weight:700;" />
-      <div style="display:flex; gap:5px; margin-top:6px;">
-        ${["gram","adet"].map(b => `
-          <button data-action="arsiv-draft-birim" data-birim="${b}" style="flex:1; padding:4px; border-radius:8px; border:none; cursor:pointer; font-size:9.5px; font-weight:700; background:${d.birim===b?'var(--green)':'#fff'}; color:${d.birim===b?'#fff':'var(--ink)'};">${b==="gram"?"Gram ile":"Adet ile"}</button>
-        `).join("")}
+      <div class="segment kucuk">
+        ${["gram","adet"].map(b => `<button class="${d.birim===b?"active":""}" data-action="arsiv-draft-birim" data-birim="${b}">${b==="gram"?"Gram ile":"Adet ile"}</button>`).join("")}
       </div>
-      <div style="display:flex; gap:5px; margin-top:5px;">
-        <button data-action="arsiv-draft-giris-modu" data-modu="toplam" style="flex:1; padding:4px; border-radius:8px; border:none; cursor:pointer; font-size:9px; font-weight:700; background:${girisModu==="toplam"?'rgba(31,122,92,0.12)':'#fff'}; color:${girisModu==="toplam"?'var(--green)':'var(--muted)'};">${d.birim==="adet"?"Hepsine ödediğim toplamı biliyorum":"Toplam fiyatı biliyorum"}</button>
-        <button data-action="arsiv-draft-giris-modu" data-modu="birimFiyati" style="flex:1; padding:4px; border-radius:8px; border:none; cursor:pointer; font-size:9px; font-weight:700; background:${girisModu==="birimFiyati"?'rgba(31,122,92,0.12)':'#fff'}; color:${girisModu==="birimFiyati"?'var(--green)':'var(--muted)'};">${d.birim==="gram"?"Kg fiyatını biliyorum":"Bir paketin fiyatını biliyorum"}</button>
+      <div class="segment fiyat kucuk" style="margin-top:4px;">
+        <button class="${girisModu==="toplam"?"active":""}" data-action="arsiv-draft-giris-modu" data-modu="toplam">${d.birim==="adet"?"Hepsine ödediğim toplamı biliyorum":"Toplam fiyatı biliyorum"}</button>
+        <button class="${girisModu==="birimFiyati"?"active":""}" data-action="arsiv-draft-giris-modu" data-modu="birimFiyati">${d.birim==="gram"?"Kg fiyatını biliyorum":"Bir paketin fiyatını biliyorum"}</button>
       </div>
       <div class="arsiv-edit-grid">
         <div class="arsiv-edit-alan">
