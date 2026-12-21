@@ -2045,9 +2045,12 @@ function oneriListesi(sorgu) {
     .sort((a, b) => aramaPuani(a, q) - aramaPuani(b, q) || a.localeCompare(b, "tr"))
     .slice(0, 6);
 }
-function onerileriGoster(sorgu) {
-  const kutu = document.getElementById("oneri-kutu");
+let sonOneriKutu = "oneri-kutu";
+// kutuId: "oneri-kutu" (ürün ekleme penceresi) ya da "arsiv-oneri-kutu" (Geçmiş'teki düzenleme kutusu)
+function onerileriGoster(sorgu, kutuId = "oneri-kutu") {
+  const kutu = document.getElementById(kutuId);
   if (!kutu) return;
+  sonOneriKutu = kutuId;
   sonOneriler = oneriListesi(sorgu);
   if (sonOneriler.length === 0) { kutu.innerHTML = ""; kutu.classList.remove("acik"); return; }
   const kayitlar = tumUrunKayitlari();
@@ -2061,6 +2064,7 @@ function onerileriGoster(sorgu) {
   kutu.classList.add("acik");
 }
 function oneriSec(i) {
+  if (sonOneriKutu === "arsiv-oneri-kutu") { arsivOneriSec(sonOneriler[i]); return; }
   const isim = sonOneriler[i];
   const adInput = document.getElementById("ad-input");
   if (!isim || !adInput) return;
@@ -2069,6 +2073,24 @@ function oneriSec(i) {
   // Kayıtlı ürünse fiyat, gramaj ve giriş şekli otomatik doldurulur (ad kutusunun kendi dinleyicisi yapar)
   adInput.dispatchEvent(new Event("input", { bubbles: true }));
   onerileriGoster("");
+}
+// Geçmiş'teki düzenleme kutusunda öneri seçildi.
+// Yeni eklenen üründe son fiyat, miktar ve giriş şekli de doldurulur; var olan bir üründe sadece ad değişir
+// (o alışverişte gerçekten ödenen fiyat korunsun diye).
+function arsivOneriSec(isim) {
+  const d = S.arsivDraft;
+  if (!isim || !d) return;
+  onerileriGoster("", "arsiv-oneri-kutu");
+  d.ad = isim;
+  if (d.urunId === null) {
+    const kayit = tumUrunKayitlari()[isim.trim().toLocaleLowerCase("tr")];
+    if (kayit) {
+      const al = kayittanFiyatAlanlari(kayit, kacTaneOku(d.kacTane));
+      d.birim = kayit.birim; d.girisModu = al.girisModu; d.fiyat = al.fiyatMetni; d.kgFiyati = al.kgFiyatMetni;
+      d.miktar = sayiMetni(kayit.miktar);
+    }
+  }
+  renderGecmis();
 }
 // Öneriye dokununca kutu odaktan çıkmadan seçilsin (mobilde de)
 document.addEventListener("pointerdown", (e) => {
@@ -2825,7 +2847,10 @@ function renderArsivDraftKutusu(d) {
   const adetToplamModu = d.birim === "adet" && girisModu === "toplam";
   return `
     <div class="arsiv-edit-box">
-      <input type="text" id="arsiv-draft-ad" value="${esc(d.ad)}" placeholder="Ürün adı" style="width:100%; font-weight:700;" />
+      <div style="position:relative;">
+        <input type="text" id="arsiv-draft-ad" value="${esc(d.ad)}" placeholder="Ürün adı" autocomplete="off" autocorrect="off" spellcheck="false" style="width:100%; font-weight:700;" />
+        <div id="arsiv-oneri-kutu" class="oneri-kutu" role="listbox"></div>
+      </div>
       <div class="segment kucuk">
         ${["gram","adet"].map(b => `<button class="${d.birim===b?"active":""}" data-action="arsiv-draft-birim" data-birim="${b}">${b==="gram"?"Gram ile":"Adet ile"}</button>`).join("")}
       </div>
@@ -3483,6 +3508,9 @@ document.addEventListener("click", (e) => {
   else if (action === "tarama-dahil") { const gid=Number(t.dataset.gid); S.taramaSonuclari = S.taramaSonuclari.map(s=>s.gid===gid?{...s,dahil:!s.dahil}:s); renderScanPanel(); }
 });
 
+document.addEventListener("focusout", (e) => {
+  if (e.target.id === "arsiv-draft-ad") setTimeout(() => onerileriGoster("", "arsiv-oneri-kutu"), 150);
+});
 document.addEventListener("focusin", (e) => {
   // "Doğru adı kendin yaz" kutusuna dokununca yanındaki seçenek seçilsin
   if (e.target.classList && e.target.classList.contains("ad-ozel")) {
@@ -3520,7 +3548,7 @@ document.addEventListener("input", (e) => {
   if (e.target.id === "kk-tavan") S.kkTavan = e.target.value;
   if (e.target.id === "kk-kategori-input") S.kkKategori = e.target.value;
   if (e.target.id === "kt-ad") S.ktAd = e.target.value;
-  if (S.arsivDraft && e.target.id === "arsiv-draft-ad") S.arsivDraft.ad = e.target.value;
+  if (S.arsivDraft && e.target.id === "arsiv-draft-ad") { S.arsivDraft.ad = e.target.value; onerileriGoster(e.target.value, "arsiv-oneri-kutu"); }
   if (S.arsivDraft && e.target.id === "arsiv-draft-kimicin") S.arsivDraft.kimIcin = e.target.value;
   if (S.arsivDraft && ["arsiv-draft-fiyat","arsiv-draft-kgfiyat","arsiv-draft-miktar","arsiv-draft-kactane"].includes(e.target.id)) {
     if (e.target.id === "arsiv-draft-fiyat") S.arsivDraft.fiyat = e.target.value;

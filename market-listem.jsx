@@ -1434,6 +1434,70 @@ function MarketListemUygulama() {
       .slice(0, 6);
   }, [ad, tumUrunKayitlari, urunGecmisi]);
 
+  // Geçmiş'teki düzenleme kutusu için öneriler (yeni ürün formundakiyle aynı arama)
+  const [arsivOneriAcik, setArsivOneriAcik] = useState(false);
+  const arsivOneriler = useMemo(() => {
+    const q = ((arsivDraft && arsivDraft.ad) || "").trim();
+    if (!q) return [];
+    const isimSeti = new Map();
+    Object.values(tumUrunKayitlari).forEach((k) => isimSeti.set(k.ad.toLocaleLowerCase("tr"), k.ad));
+    urunGecmisi.forEach((n) => { if (!isimSeti.has(n.toLocaleLowerCase("tr"))) isimSeti.set(n.toLocaleLowerCase("tr"), n); });
+    return Array.from(isimSeti.values())
+      .filter((n) => aramaEslesir(n, q) && aramaMetni(n) !== aramaMetni(q))
+      .sort((a, b) => aramaPuani(a, q) - aramaPuani(b, q) || a.localeCompare(b, "tr"))
+      .slice(0, 6);
+  }, [arsivDraft && arsivDraft.ad, tumUrunKayitlari, urunGecmisi]);
+  // Yeni eklenen üründe son fiyat/miktar/giriş şekli de dolar; var olan üründe sadece ad değişir (ödenen fiyat korunur)
+  const arsivOneriSec = (isim) => {
+    setArsivDraft((p) => {
+      if (!p) return p;
+      const yeni = { ...p, ad: isim };
+      if (p.urunId === null) {
+        const kayit = tumUrunKayitlari[isim.trim().toLocaleLowerCase("tr")];
+        if (kayit) {
+          const al = kayittanFiyatAlanlari(kayit, kacTaneOku(p.kacTane));
+          Object.assign(yeni, { birim: kayit.birim, girisModu: al.girisModu, fiyat: al.fiyatMetni, kgFiyati: al.kgFiyatMetni, miktar: sayiMetni(kayit.miktar) });
+        }
+      }
+      return yeni;
+    });
+    setArsivOneriAcik(false);
+  };
+  const arsivAdAlani = (autoFocus) => (
+    <div className="relative mb-1.5">
+      <input
+        autoFocus={autoFocus}
+        value={arsivDraft.ad}
+        onChange={(e) => { setArsivDraft((p) => ({ ...p, ad: e.target.value })); setArsivOneriAcik(true); }}
+        onFocus={() => setArsivOneriAcik(true)}
+        onBlur={() => setTimeout(() => setArsivOneriAcik(false), 150)}
+        placeholder="Ürün adı"
+        autoComplete="off"
+        className="w-full text-[14px] px-2 py-1.5 rounded-lg outline-none"
+        style={{ background: CARD, color: INK, fontWeight: 700 }}
+      />
+      {arsivOneriAcik && arsivOneriler.length > 0 && (
+        <div className="absolute left-0 right-0 mt-1 rounded-xl overflow-hidden z-10" style={{ background: CARD, boxShadow: "0 8px 20px -6px rgba(22,36,28,0.3)", border: `1px solid ${LINE}` }}>
+          {arsivOneriler.map((n) => {
+            const kayit = tumUrunKayitlari[n.trim().toLocaleLowerCase("tr")];
+            return (
+              <button
+                key={n}
+                onMouseDown={(e) => { e.preventDefault(); arsivOneriSec(n); }}
+                onTouchStart={(e) => { e.preventDefault(); arsivOneriSec(n); }}
+                className="w-full flex items-center justify-between text-left px-3 py-2 text-[13px]"
+                style={{ color: INK, borderBottom: `1px solid ${LINE}` }}
+              >
+                <span>{n}</span>
+                {kayit && <span className="text-[10px] shrink-0 ml-2" style={{ color: MUTED }}>₺{paraFmt(kayit.fiyat)} / {kayit.birim === "gram" ? `${miktarFmt(kayit.miktar)}g` : `${miktarFmt(kayit.miktar)} adet`}</span>}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+
   const oneriSec = (isim) => {
     setAd(isim);
     const kayit = tumUrunKayitlari[isim.trim().toLocaleLowerCase("tr")];
@@ -3313,13 +3377,7 @@ function MarketListemUygulama() {
                               <div key={u.id} className="py-1.5" style={{ borderTop: `1px solid ${LINE}` }}>
                                 {dzn ? (
                                   <div className="rounded-xl p-2.5 my-1" style={{ background: `${CORAL}0C` }}>
-                                    <input
-                                      value={arsivDraft.ad}
-                                      onChange={(e) => setArsivDraft((p) => ({ ...p, ad: e.target.value }))}
-                                      placeholder="Ürün adı"
-                                      className="w-full text-[12px] mb-1.5 px-2 py-1.5 rounded-lg outline-none"
-                                      style={{ background: CARD, color: INK, fontWeight: 700 }}
-                                    />
+                                    {arsivAdAlani(false)}
                                     {renderArsivFiyatAlanlari()}
                                     <div className="flex items-center gap-1.5 mt-1.5">
                                       <span className="text-[10px] shrink-0" style={{ color: MUTED }}>Başkası için:</span>
@@ -3386,14 +3444,7 @@ function MarketListemUygulama() {
 
                           {arsivDraft && arsivDraft.arsivId === a.id && arsivDraft.urunId === null ? (
                             <div className="rounded-xl p-2.5 my-1" style={{ background: `${GREEN}0C` }}>
-                              <input
-                                autoFocus
-                                value={arsivDraft.ad}
-                                onChange={(e) => setArsivDraft((p) => ({ ...p, ad: e.target.value }))}
-                                placeholder="Ürün adı"
-                                className="w-full text-[12px] mb-1.5 px-2 py-1.5 rounded-lg outline-none"
-                                style={{ background: CARD, color: INK, fontWeight: 700 }}
-                              />
+                              {arsivAdAlani(true)}
                               {renderArsivFiyatAlanlari()}
                               <div className="flex items-center gap-1.5 mt-1.5">
                                 <span className="text-[10px] shrink-0" style={{ color: MUTED }}>Başkası için:</span>
