@@ -2359,7 +2359,7 @@ function renderList() {
           ${u.kacTane>1?`<span class="item-tag tag-kacTane">×${u.kacTane}</span>`:""}
           ${baskasi?`<span class="item-tag tag-baskasi">${u.kacTane>1?`${u.baskasiAdet}/${u.kacTane} `:""}${u.kimIcin?esc(u.kimIcin)+" için":"başkası için"}</span>`:""}
         </div>
-        <div class="item-sub">${u.birim==="gram"?`${miktarFmt(u.miktar)} g · ₺${paraFmt(u.birimFiyati)}/kg`:`${miktarFmt(u.miktar)} adet/paket · ₺${paraFmt(u.birimFiyati)}/adet`}${u.marketAdi?` · ${esc(u.marketAdi)}`:""}</div>
+        <div class="item-sub">${u.birim==="gram"?`${miktarFmt(u.miktar)} g · ₺${paraFmt(u.birimFiyati)}/kg${adetFiyatiEki(u)}`:`${miktarFmt(u.miktar)} adet/paket · ₺${paraFmt(u.birimFiyati)}/adet`}${u.marketAdi?` · ${esc(u.marketAdi)}`:""}</div>
         ${baskasi?`<input class="kim-input" data-action="kimicin" data-id="${u.id}" placeholder="kimin için? (isim yaz)" value="${esc(u.kimIcin||"")}" onclick="event.stopPropagation()" />`:""}
       </div>
       <span class="item-price ${baskasi?"baskasi":""}">₺${paraFmt(u.satirToplami)}</span>
@@ -2463,6 +2463,12 @@ function kategoriSecHTML(yer) {
   const liste = tumKategoriler();
   if (!liste.includes(aktif)) liste.push(aktif);
   return liste.map(k => `<button type="button" class="kat-chip ${aktif === k ? "active" : ""}" data-action="aktif-kategori" data-kategori="${esc(k)}" data-yer="${yer}">${esc(k)}</button>`).join("");
+}
+
+// Gramla girilen üründe 1 tanesinin (paket/adet) fiyatı: kg fiyatının yanında gösterilir
+function adetFiyatiEki(u) {
+  const f = Number(u && u.fiyat);
+  return f > 0 ? ` · ₺${paraFmt(f)}/adet` : "";
 }
 
 function alisverisiKaydet(yeniListe = true) {
@@ -3017,7 +3023,7 @@ function renderArsivDetay(a) {
         }
         const baskasi = (u.baskasiAdet||0) > 0;
         const altBilgi = (u.birim === "gram"
-          ? `${miktarFmt(u.miktar)} g · ₺${paraFmt(u.birimFiyati)}/kg`
+          ? `${miktarFmt(u.miktar)} g · ₺${paraFmt(u.birimFiyati)}/kg${adetFiyatiEki(u)}`
           : `${miktarFmt(u.miktar)} adet/koli · ₺${paraFmt(u.birimFiyati)}/adet`) + (u.marketAdi ? ` · ${esc(u.marketAdi)}` : "");
         return `
         <div class="archive-item" style="align-items:flex-start;">

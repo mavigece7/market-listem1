@@ -3011,7 +3011,7 @@ function MarketListemUygulama() {
                   </div>
                   <div className="text-[10px] mt-0.5" style={{ color: MUTED }}>
                     {u.birim === "gram"
-                      ? `${miktarFmt(u.miktar)} g · ₺${paraFmt(u.birimFiyati)}/kg`
+                      ? `${miktarFmt(u.miktar)} g · ₺${paraFmt(u.birimFiyati)}/kg${Number(u.fiyat) > 0 ? ` · ₺${paraFmt(Number(u.fiyat))}/adet` : ""}`
                       : `${miktarFmt(u.miktar)} adet/koli · ₺${paraFmt(u.birimFiyati)}/adet`}
                     {u.marketAdi && ` · ${u.marketAdi}`}
                   </div>
@@ -3520,7 +3520,7 @@ function MarketListemUygulama() {
                                       </div>
                                       <div className="text-[9.5px]" style={{ color: MUTED }}>
                                         {u.birim === "gram"
-                                          ? `${miktarFmt(u.miktar)} g · ₺${paraFmt(u.birimFiyati)}/kg`
+                                          ? `${miktarFmt(u.miktar)} g · ₺${paraFmt(u.birimFiyati)}/kg${Number(u.fiyat) > 0 ? ` · ₺${paraFmt(Number(u.fiyat))}/adet` : ""}`
                                           : `${miktarFmt(u.miktar)} adet/koli · ₺${paraFmt(u.birimFiyati)}/adet`}
                                         {u.marketAdi ? ` · ${u.marketAdi}` : ""}
                                       </div>
