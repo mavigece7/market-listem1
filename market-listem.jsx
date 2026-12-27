@@ -771,6 +771,24 @@ class HataSiniri extends React.Component {
   }
 }
 
+const UYGULAMA_SURUMU = "v30";
+// Bir tanesinin (paket/adet) fiyatı
+function tekAdetFiyati(u) {
+  if (!u) return 0;
+  const f = Number(u.fiyat);
+  if (f > 0) return f;
+  const t = Number(u.satirToplami), n = Number(u.kacTane);
+  if (t > 0 && n > 0) return t / n;
+  const bf = Number(u.birimFiyati), m = Number(u.miktar);
+  return bf > 0 && m > 0 ? (u.birim === "gram" ? (bf * m) / 1000 : bf * m) : 0;
+}
+// Sağdaki tutarın altında: birden fazla alındıysa "3 × ₺62,00"
+function AdetCarpim({ u, renk }) {
+  const n = Number(u.kacTane) || 0, f = tekAdetFiyati(u);
+  if (!(n > 1 && f > 0)) return null;
+  return <span className="block text-[9.5px] text-right whitespace-nowrap" style={{ color: renk, fontWeight: 500 }}>{n} × ₺{f.toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>;
+}
+
 export default function MarketListem() {
   return (
     <HataSiniri>
@@ -2697,7 +2715,7 @@ function MarketListemUygulama() {
           </h2>
           <span className="text-[11px]" style={{ color: MUTED }}>
             {mod === "liste" && urunler.length > 0 ? `${aktifKategori || "Market"} · ${urunler.length} kalem · ${toplamAdet} ürün${urunler.some((x) => x.sepette) ? ` · ${urunler.filter((x) => x.sepette).length}/${urunler.length} sepette` : ""}`
-              : mod === "gecmis" && gecmisAlisverisler.length > 0 ? `${gecmisAlisverisler.length} alışveriş` : ""}
+              : mod === "gecmis" && gecmisAlisverisler.length > 0 ? `${gecmisAlisverisler.length} alışveriş` : mod === "yedek" ? `Sürüm ${UYGULAMA_SURUMU}` : ""}
           </span>
         </div>
 
@@ -3011,7 +3029,7 @@ function MarketListemUygulama() {
                   </div>
                   <div className="text-[10px] mt-0.5" style={{ color: MUTED }}>
                     {u.birim === "gram"
-                      ? `${miktarFmt(u.miktar)} g · ₺${paraFmt(u.birimFiyati)}/kg${Number(u.fiyat) > 0 ? ` · ₺${paraFmt(Number(u.fiyat))}/adet` : ""}`
+                      ? `${miktarFmt(u.miktar)} g · ₺${paraFmt(u.birimFiyati)}/kg${tekAdetFiyati(u) > 0 ? ` · 1 adet ₺${paraFmt(tekAdetFiyati(u))}` : ""}`
                       : `${miktarFmt(u.miktar)} adet/koli · ₺${paraFmt(u.birimFiyati)}/adet`}
                     {u.marketAdi && ` · ${u.marketAdi}`}
                   </div>
@@ -3026,7 +3044,7 @@ function MarketListemUygulama() {
                     />
                   )}
                 </div>
-                <span className="text-[13px] shrink-0 mt-0.5" style={{ fontWeight: 700, color: u.baskasiAdet > 0 ? PURPLE : INK, opacity: u.sepette ? 0.55 : 1, textDecoration: u.sepette ? "line-through" : "none" }}>₺{paraFmt(u.satirToplami)}</span>
+                <span className="text-[13px] shrink-0 mt-0.5" style={{ fontWeight: 700, color: u.baskasiAdet > 0 ? PURPLE : INK, opacity: u.sepette ? 0.55 : 1, textDecoration: u.sepette ? "line-through" : "none" }}>₺{paraFmt(u.satirToplami)}<AdetCarpim u={u} renk={MUTED} /></span>
                 <div className="flex flex-col shrink-0">
                   <button onClick={() => yukariTasi(i)} disabled={i === 0} className="opacity-40 hover:opacity-100 transition-opacity disabled:opacity-10" aria-label="Yukarı taşı">
                     <ChevronUp size={13} color={INK} />
@@ -3512,6 +3530,9 @@ function MarketListemUygulama() {
                                     <div className="min-w-0 pr-2">
                                       <div className="text-[11px] truncate flex items-center gap-1" style={{ color: u.baskasiAdet > 0 ? PURPLE : INK, fontWeight: 600 }}>
                                         {u.ad}
+                                        {u.kacTane > 1 && (
+                                          <span className="text-[8.5px] px-1.5 py-0.5 rounded-full shrink-0" style={{ background: `${CORAL}18`, color: CORAL, fontWeight: 700 }}>×{u.kacTane}</span>
+                                        )}
                                         {u.baskasiAdet > 0 && (
                                           <span className="text-[8.5px] px-1.5 py-0.5 rounded-full shrink-0" style={{ background: `${PURPLE}18`, color: PURPLE, fontWeight: 700 }}>
                                             {u.kimIcin ? `${u.kimIcin} için` : "başkası için"}
@@ -3520,13 +3541,13 @@ function MarketListemUygulama() {
                                       </div>
                                       <div className="text-[9.5px]" style={{ color: MUTED }}>
                                         {u.birim === "gram"
-                                          ? `${miktarFmt(u.miktar)} g · ₺${paraFmt(u.birimFiyati)}/kg${Number(u.fiyat) > 0 ? ` · ₺${paraFmt(Number(u.fiyat))}/adet` : ""}`
+                                          ? `${miktarFmt(u.miktar)} g · ₺${paraFmt(u.birimFiyati)}/kg${tekAdetFiyati(u) > 0 ? ` · 1 adet ₺${paraFmt(tekAdetFiyati(u))}` : ""}`
                                           : `${miktarFmt(u.miktar)} adet/koli · ₺${paraFmt(u.birimFiyati)}/adet`}
                                         {u.marketAdi ? ` · ${u.marketAdi}` : ""}
                                       </div>
                                     </div>
                                     <div className="flex items-center gap-2 shrink-0 mt-0.5">
-                                      <span className="text-[10.5px]" style={{ color: MUTED, fontFamily: "inherit" }}>₺{paraFmt(u.satirToplami)}</span>
+                                      <span className="text-[10.5px] flex flex-col items-end" style={{ color: MUTED, fontFamily: "inherit" }}>₺{paraFmt(u.satirToplami)}<AdetCarpim u={u} renk={MUTED} /></span>
                                       <button onClick={() => arsivDuzenlemeyeBasla(a.id, u)} aria-label="Düzenle"><Pencil size={11} color={GREEN} /></button>
                                       <button onClick={() => arsivUrunSil(a.id, u.id)} aria-label="Sil"><Trash2 size={12} color={MUTED} /></button>
                                     </div>

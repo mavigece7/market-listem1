@@ -1,4 +1,4 @@
-const CACHE_ADI = "market-listem-v29";
+const CACHE_ADI = "market-listem-v30";
 const DOSYALAR = ["./", "./index.html", "./manifest.json", "./icon-192.png", "./icon-512.png"];
 
 self.addEventListener("install", (e) => {
@@ -26,7 +26,8 @@ self.addEventListener("fetch", (e) => {
   if (istek.method !== "GET" || new URL(istek.url).origin !== self.location.origin) return;
 
   e.respondWith(
-    fetch(istek)
+    // cache: "no-cache" → tarayıcının/GitHub'ın HTTP önbelleğindeki eski kopya yerine sunucuya sorulur
+    fetch(istek.url, { cache: "no-cache", credentials: "same-origin" })
       .then((yanit) => {
         // Sadece başarılı yanıtları önbelleğe al (404 / hata sayfaları saklanmasın).
         if (yanit && yanit.ok) {

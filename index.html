@@ -372,6 +372,8 @@
   .btn-kaydet{background:var(--sec-yesil); color:var(--sec-yesil-yazi);}
   .kaydet-ipucu{font-size:10.5px; color:var(--muted); margin-top:8px; line-height:1.4;}
   .kayitli-not{font-size:11.5px; line-height:1.45; color:var(--sec-yesil-yazi); background:var(--sec-yesil); border-radius:var(--r-md); padding:9px 11px; margin-bottom:8px;}
+  .adet-carpim{display:block; font-size:9.5px; font-weight:500; color:var(--muted); text-align:right; margin-top:1px; white-space:nowrap;}
+  .item-price .adet-carpim{font-size:10px;}
   /* ---- Onay penceresi ---- */
   .onay-perde{position:fixed; inset:0; z-index:100; background:rgba(22,36,28,0.45); display:flex; align-items:flex-end; justify-content:center; padding:16px 16px calc(16px + env(safe-area-inset-bottom, 0px)); opacity:0; transition:opacity .15s;}
   .onay-perde.acik{opacity:1;}
@@ -1768,7 +1770,7 @@ function formHTML() {
 function sayfaBasligi() {
   if (S.mod === "gecmis") return { baslik: "Geçmiş", alt: S.arsiv.length ? `${S.arsiv.length} alışveriş` : "" };
   if (S.mod === "puan") return { baslik: "Kart puanı", alt: "" };
-  if (S.mod === "yedek") return { baslik: "Yedek", alt: "" };
+  if (S.mod === "yedek") return { baslik: "Yedek", alt: `Sürüm ${UYGULAMA_SURUMU}` };
   const adet = S.urunler.reduce((a,u)=>a+u.kacTane,0);
   const sepetteSayi = S.urunler.filter(u => u.sepette).length;
   return { baslik: "Alışveriş listesi", alt: S.urunler.length ? `${esc(S.aktifKategori || "Market")} · ${S.urunler.length} kalem · ${adet} ürün${sepetteSayi ? ` · ${sepetteSayi}/${S.urunler.length} sepette` : ""}` : "" };
@@ -2362,7 +2364,7 @@ function renderList() {
         <div class="item-sub">${u.birim==="gram"?`${miktarFmt(u.miktar)} g · ₺${paraFmt(u.birimFiyati)}/kg${adetFiyatiEki(u)}`:`${miktarFmt(u.miktar)} adet/paket · ₺${paraFmt(u.birimFiyati)}/adet`}${u.marketAdi?` · ${esc(u.marketAdi)}`:""}</div>
         ${baskasi?`<input class="kim-input" data-action="kimicin" data-id="${u.id}" placeholder="kimin için? (isim yaz)" value="${esc(u.kimIcin||"")}" onclick="event.stopPropagation()" />`:""}
       </div>
-      <span class="item-price ${baskasi?"baskasi":""}">₺${paraFmt(u.satirToplami)}</span>
+      <span class="item-price ${baskasi?"baskasi":""}">₺${paraFmt(u.satirToplami)}${adetCarpimHTML(u)}</span>
       <div class="reorder-actions">
         <button data-action="yukari" data-id="${u.id}" ${i===0?"disabled":""} aria-label="Yukarı taşı">${IKON.yukari}</button>
         <button data-action="asagi" data-id="${u.id}" ${i===S.urunler.length-1?"disabled":""} aria-label="Aşağı taşı">${IKON.asagi}</button>
@@ -2466,9 +2468,24 @@ function kategoriSecHTML(yer) {
 }
 
 // Gramla girilen üründe 1 tanesinin (paket/adet) fiyatı: kg fiyatının yanında gösterilir
+const UYGULAMA_SURUMU = "v30";
+function tekAdetFiyati(u) {
+  if (!u) return 0;
+  const f = Number(u.fiyat);
+  if (f > 0) return f;
+  const t = Number(u.satirToplami), n = Number(u.kacTane);
+  if (t > 0 && n > 0) return t / n;
+  const bf = Number(u.birimFiyati), m = Number(u.miktar);
+  return bf > 0 && m > 0 ? (u.birim === "gram" ? bf * m / 1000 : bf * m) : 0;
+}
 function adetFiyatiEki(u) {
-  const f = Number(u && u.fiyat);
-  return f > 0 ? ` · ₺${paraFmt(f)}/adet` : "";
+  const f = tekAdetFiyati(u);
+  return f > 0 ? ` · 1 adet ₺${paraFmt(f)}` : "";
+}
+// Sağdaki tutarın altında: birden fazla alındıysa "3 × ₺62,00"
+function adetCarpimHTML(u) {
+  const n = Number(u.kacTane) || 0, f = tekAdetFiyati(u);
+  return n > 1 && f > 0 ? `<span class="adet-carpim">${n} × ₺${paraFmt(f)}</span>` : "";
 }
 
 function alisverisiKaydet(yeniListe = true) {
@@ -3030,12 +3047,13 @@ function renderArsivDetay(a) {
           <div style="min-width:0; padding-right:8px;">
             <div class="name" style="color:${baskasi?"var(--purple)":"var(--ink)"}; font-weight:600;">
               ${esc(u.ad)}
+              ${u.kacTane>1?`<span class="item-tag tag-kacTane" style="margin-left:4px;">×${u.kacTane}</span>`:""}
               ${baskasi?`<span class="item-tag tag-baskasi" style="margin-left:4px;">${u.kimIcin?esc(u.kimIcin)+" için":"başkası için"}</span>`:""}
             </div>
             <div style="font-size:9.5px; color:var(--muted); margin-top:1px;">${altBilgi}</div>
           </div>
           <span style="display:flex; align-items:center; gap:6px; flex-shrink:0; margin-top:1px;">
-            ₺${paraFmt(u.satirToplami)}
+            <span style="display:flex; flex-direction:column; align-items:flex-end;">₺${paraFmt(u.satirToplami)}${adetCarpimHTML(u)}</span>
             <button data-action="arsiv-urun-duzenle" data-arsiv="${a.id}" data-urun="${u.id}" style="background:none;border:none;cursor:pointer;">✏️</button>
             <button data-action="arsiv-urun-sil" data-arsiv="${a.id}" data-urun="${u.id}" style="background:none;border:none;cursor:pointer;">🗑️</button>
           </span>
@@ -3761,7 +3779,7 @@ try {
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("service-worker.js").catch(()=>{});
+    navigator.serviceWorker.register("service-worker.js", { updateViaCache: "none" }).then(r => r.update && r.update()).catch(()=>{});
   });
 }
 </script>
