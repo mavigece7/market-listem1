@@ -794,17 +794,28 @@ function MarketListemUygulama() {
   const [urunGecmisi, setUrunGecmisi] = useState([]);
   const [oneriGoster, setOneriGoster] = useState(false);
   const [oneriVurgu, setOneriVurgu] = useState(-1); // klavyeyle işaretlenen öneri (-1: yok)
-  // Öneri listesinde klavye: ↓/↑ gezinir, Enter seçer, Esc kapatır
+  // Öneri listesinde klavye: ↓/↑ gezinir, Enter ya da Tab seçer, Esc kapatır
   const oneriKlavye = (e, liste, acik, setAcik, sec) => {
     if (e.key === "Escape") { if (acik) { e.preventDefault(); setAcik(false); setOneriVurgu(-1); } return; }
     if (!acik || !liste.length) return;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       setOneriVurgu((v) => (e.key === "ArrowDown" ? (v + 1) % liste.length : v <= 0 ? liste.length - 1 : v - 1));
-    } else if (e.key === "Enter" && oneriVurgu >= 0 && oneriVurgu < liste.length) {
+    } else if ((e.key === "Enter" || (e.key === "Tab" && !e.shiftKey)) && !e.nativeEvent.isComposing) {
+      // Enter ya da Tab: işaretli öneriyi, işaretli yoksa en üstteki öneriyi seç
       e.preventDefault();
-      sec(liste[oneriVurgu]);
+      const tab = e.key === "Tab";
+      const el = e.currentTarget;
+      sec(liste[oneriVurgu >= 0 && oneriVurgu < liste.length ? oneriVurgu : 0]);
       setOneriVurgu(-1);
+      // Tab ile seçilince imleç bir sonraki kutuya geçer (Market/Mağaza adındaki gibi)
+      if (tab) setTimeout(() => {
+        if (!el || !el.isConnected) return;
+        const kap = el.closest(".ml-panel, [role=dialog]") || el.closest("div.rounded-2xl, div.rounded-xl") || document.body;
+        const kutular = [...kap.querySelectorAll("input, select, textarea, button")].filter((k) => !k.disabled && k.offsetParent !== null && k.tabIndex >= 0);
+        const sonraki = kutular[kutular.indexOf(el) + 1];
+        if (sonraki) sonraki.focus();
+      }, 30);
     }
   };
   const [arama, setArama] = useState("");

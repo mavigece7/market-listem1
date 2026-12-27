@@ -2066,7 +2066,7 @@ function oneriListesi(sorgu) {
 }
 let sonOneriKutu = "oneri-kutu";
 let oneriVurgu = -1; // klavyeyle işaretlenen öneri (-1: yok)
-// Öneri listesinde klavye: ↓/↑ gezinir, Enter seçer, Esc kapatır
+// Öneri listesinde klavye: ↓/↑ gezinir, Enter ya da Tab seçer, Esc kapatır
 function oneriKlavye(e, kutuId) {
   const kutu = document.getElementById(kutuId);
   const acik = kutu && kutu.classList.contains("acik") && sonOneriKutu === kutuId && sonOneriler.length > 0;
@@ -2081,10 +2081,23 @@ function oneriKlavye(e, kutuId) {
       b.setAttribute("aria-selected", i === oneriVurgu ? "true" : "false");
       if (i === oneriVurgu) b.scrollIntoView({ block: "nearest" });
     });
-  } else if (e.key === "Enter" && oneriVurgu >= 0) {
+  } else if ((e.key === "Enter" || (e.key === "Tab" && !e.shiftKey)) && !e.isComposing) {
+    // Enter ya da Tab: işaretli öneriyi, işaretli yoksa en üstteki öneriyi seç
     e.preventDefault();
-    oneriSec(oneriVurgu);
+    const tab = e.key === "Tab";
+    const inputId = e.target.id;
+    oneriSec(oneriVurgu >= 0 ? oneriVurgu : 0);
+    // Tab ile seçilince imleç bir sonraki kutuya geçer (Market/Mağaza adındaki gibi)
+    if (tab) setTimeout(() => sonrakiKutuyaGec(document.getElementById(inputId)), 0);
   }
+}
+function sonrakiKutuyaGec(el) {
+  if (!el) return;
+  const kap = el.closest(".sheet, .form-sheet, .arsiv-duzenle, form, [role=dialog]") || document.body;
+  const kutular = [...kap.querySelectorAll("input, select, textarea, button")].filter(k => !k.disabled && k.offsetParent !== null && k.tabIndex >= 0);
+  const sira = kutular.indexOf(el);
+  const sonraki = kutular.slice(sira + 1).find(k => k.tagName !== "BUTTON" || !k.closest("[id$=oneri-kutu]"));
+  if (sonraki) sonraki.focus();
 }
 // kutuId: "oneri-kutu" (ürün ekleme penceresi) ya da "arsiv-oneri-kutu" (Geçmiş'teki düzenleme kutusu)
 function onerileriGoster(sorgu, kutuId = "oneri-kutu") {
