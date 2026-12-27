@@ -372,8 +372,7 @@
   .btn-kaydet{background:var(--sec-yesil); color:var(--sec-yesil-yazi);}
   .kaydet-ipucu{font-size:10.5px; color:var(--muted); margin-top:8px; line-height:1.4;}
   .kayitli-not{font-size:11.5px; line-height:1.45; color:var(--sec-yesil-yazi); background:var(--sec-yesil); border-radius:var(--r-md); padding:9px 11px; margin-bottom:8px;}
-  .adet-carpim{display:block; font-size:9.5px; font-weight:500; color:var(--muted); text-align:right; margin-top:1px; white-space:nowrap;}
-  .item-price .adet-carpim{font-size:10px;}
+  .adet-carpim{display:block; width:fit-content; margin:3px 0 0 auto; padding:1px 7px; border-radius:999px; background:var(--coral-soft); color:var(--coral); font-size:10px; font-weight:700; text-align:right; white-space:nowrap; line-height:1.5;}
   /* ---- Onay penceresi ---- */
   .onay-perde{position:fixed; inset:0; z-index:100; background:rgba(22,36,28,0.45); display:flex; align-items:flex-end; justify-content:center; padding:16px 16px calc(16px + env(safe-area-inset-bottom, 0px)); opacity:0; transition:opacity .15s;}
   .onay-perde.acik{opacity:1;}
@@ -818,14 +817,14 @@ function fiyatGrafigiSVG(kayitlarHam) {
   const enYuksek = noktalar.reduce((a, b) => b[2].birimFiyati > a[2].birimFiyati ? b : a);
   const etiket = ([px, py, k], yukari) => {
     const anchor = px < 50 ? "start" : px > W - 50 ? "end" : "middle";
-    return `<text x="${px.toFixed(1)}" y="${(yukari ? py - 7 : py + 14).toFixed(1)}" text-anchor="${anchor}" font-size="10" font-weight="700" fill="currentColor">₺${paraFmt(k.birimFiyati)}</text>`;
+    return `<text x="${px.toFixed(1)}" y="${(yukari ? py - 7 : py + 14).toFixed(1)}" text-anchor="${anchor}" font-size="10" font-weight="700" fill="currentColor">${paraFmt(k.birimFiyati)}₺</text>`;
   };
   return `
     <div class="grafik-kutu" style="color:var(--ink);">
       <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Fiyat değişimi grafiği">
         <path d="${alan}" fill="var(--green)" opacity="0.10"></path>
         <path d="${yol}" fill="none" stroke="var(--green)" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"></path>
-        ${noktalar.map(([px, py, k]) => `<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="3.2" fill="var(--card)" stroke="var(--green)" stroke-width="2"><title>${tarihKisa(k.tarih)} · ₺${paraFmt(k.birimFiyati)}${k.marketAdi ? " · " + esc(k.marketAdi) : ""}</title></circle>`).join("")}
+        ${noktalar.map(([px, py, k]) => `<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="3.2" fill="var(--card)" stroke="var(--green)" stroke-width="2"><title>${tarihKisa(k.tarih)} · ${paraFmt(k.birimFiyati)}₺${k.marketAdi ? " · " + esc(k.marketAdi) : ""}</title></circle>`).join("")}
         ${etiket(enYuksek, true)}
         ${enDusuk !== enYuksek ? etiket(enDusuk, enDusuk[1] > H - alt - 16) : ""}
         <text x="${sol}" y="${H - 6}" font-size="9.5" fill="var(--muted)">${tarihKisa(veri[0].tarih)}</text>
@@ -904,15 +903,15 @@ function fiyatIpucuHTML(ad, guncelBirimFiyati) {
     const fark = Math.abs(yuzde) < 0.5 ? `<b>Son alışla aynı fiyat</b>`
       : yuzde > 0 ? `Son alıştan <span class="pahali">%${paraFmt(yuzde).replace(/,00$/, "")} pahalı</span>`
       : `Son alıştan <span class="ucuz">%${paraFmt(-yuzde).replace(/,00$/, "")} ucuz</span>`;
-    satirlar.push(`${fark} <span style="white-space:nowrap;">(son: ₺${paraFmt(son.birimFiyati)}/${birimEtiket(son.birim)}${son.marketAdi ? ` · ${esc(son.marketAdi)}` : ""})</span>`);
+    satirlar.push(`${fark} <span style="white-space:nowrap;">(son: ${paraFmt(son.birimFiyati)}₺/${birimEtiket(son.birim)}${son.marketAdi ? ` · ${esc(son.marketAdi)}` : ""})</span>`);
   } else {
-    satirlar.push(`Son alış: <b>₺${paraFmt(son.birimFiyati)}/${birimEtiket(son.birim)}</b>${son.marketAdi ? ` · ${esc(son.marketAdi)}` : ""} · ${tarihKisa(son.tarih)}`);
+    satirlar.push(`Son alış: <b>${paraFmt(son.birimFiyati)}₺/${birimEtiket(son.birim)}</b>${son.marketAdi ? ` · ${esc(son.marketAdi)}` : ""} · ${tarihKisa(son.tarih)}`);
   }
   if (ayniBirim.length > 1) {
     const enUcuz = ayniBirim.reduce((a, b) => b.birimFiyati < a.birimFiyati ? b : a);
     const karsi = guncelBirimFiyati > 0 ? guncelBirimFiyati : son.birimFiyati;
     if (enUcuz.birimFiyati < karsi * 0.995) {
-      satirlar.push(`En ucuzu: <span class="ucuz">₺${paraFmt(enUcuz.birimFiyati)}/${birimEtiket(enUcuz.birim)}</span>${enUcuz.marketAdi ? ` · ${esc(enUcuz.marketAdi)}` : ""} · ${tarihKisa(enUcuz.tarih)}`);
+      satirlar.push(`En ucuzu: <span class="ucuz">${paraFmt(enUcuz.birimFiyati)}₺/${birimEtiket(enUcuz.birim)}</span>${enUcuz.marketAdi ? ` · ${esc(enUcuz.marketAdi)}` : ""} · ${tarihKisa(enUcuz.tarih)}`);
     }
   }
   return satirlar.join("<br>");
@@ -961,7 +960,7 @@ function renderOzetKart() {
     const max = Math.max(1, ...ust.map(([, t]) => t));
     return ust.map(([ad, t]) => `
       <div class="dagilim-satir">
-        <span class="ad">${esc(ad)}</span><span class="tutar">₺${paraFmt(t)}</span>
+        <span class="ad">${esc(ad)}</span><span class="tutar">${paraFmt(t)}₺</span>
         <span class="bar"><i class="${mor ? "mor" : ""}" style="width:${Math.max(3, t / max * 100).toFixed(1)}%"></i></span>
       </div>`).join("");
   };
@@ -973,12 +972,12 @@ function renderOzetKart() {
         <span class="ozet-ay">${ayAdi(secili)}</span>
         <button class="ozet-ok" data-action="ozet-ay" data-yon="1" ${secili >= buAy ? "disabled" : ""} aria-label="Sonraki ay">›</button>
       </div>
-      <div class="ozet-toplam">₺${paraFmt(v.toplam)}</div>
+      <div class="ozet-toplam">${paraFmt(v.toplam)}₺</div>
       <div class="ozet-alt">${v.adet} alışveriş${kiyas}</div>
       <div class="cubuk-grafik fo-grafik">
         ${son6.map(k => {
           const t = aylar[k]?.toplam || 0;
-          return `<button class="cubuk ${k === secili ? "secili" : ""}" data-action="ozet-ay-sec" data-ay="${k}" title="${ayAdi(k)}: ₺${paraFmt(t)}"><b>${t > 0 ? kisaTL(t) : ""}</b><i style="height:${(t / enBuyuk * 100).toFixed(1)}%"></i><span>${ayAdi(k, true)}</span></button>`;
+          return `<button class="cubuk ${k === secili ? "secili" : ""}" data-action="ozet-ay-sec" data-ay="${k}" title="${ayAdi(k)}: ${paraFmt(t)}₺"><b>${t > 0 ? kisaTL(t) : ""}</b><i style="height:${(t / enBuyuk * 100).toFixed(1)}%"></i><span>${ayAdi(k, true)}</span></button>`;
         }).join("")}
       </div>
       ${ayHarcamaGrafigiHTML(S.arsiv, secili)}
@@ -1061,7 +1060,7 @@ function renderMarketSekmesi() {
               ${r.tasarruf >= 1 ? `<span class="mk-tasarruf">%${r.tasarruf.toFixed(0)} fark</span>` : ""}
             </div>
             <div class="mk-fiyatlar">
-              ${r.liste.map((x, i) => `<span class="mk-fiyat ${i === 0 ? "en-ucuz" : ""}">${i === 0 ? "✓ " : ""}${esc(x.market)} ₺${paraFmt(x.fiyat)}/${r.birim === "gram" ? "kg" : "adet"}</span>`).join("")}
+              ${r.liste.map((x, i) => `<span class="mk-fiyat ${i === 0 ? "en-ucuz" : ""}">${i === 0 ? "✓ " : ""}${esc(x.market)} ${paraFmt(x.fiyat)}₺/${r.birim === "gram" ? "kg" : "adet"}</span>`).join("")}
             </div>
           </div>`).join("")}
       </div>
@@ -1250,7 +1249,7 @@ function marketlerBenzerMi(a, b) {
 function marketBilgisi(v) {
   const p = [];
   p.push(v.adet ? `${v.adet} alışveriş` : "sadece listede");
-  if (v.toplam > 0) p.push(`₺${paraFmt(v.toplam)}`);
+  if (v.toplam > 0) p.push(`${paraFmt(v.toplam)}₺`);
   if (v.sonT > 0) p.push(`son: ${tarihKisa(v.sonT)}`);
   if (v.listede) p.push(`listede ${v.listede}`);
   return p.join(" · ");
@@ -1274,7 +1273,7 @@ function marketleriDegistir({ arsiv, urunler }, keys, yeniAdHam) {
 function adBilgisi(v) {
   const p = [];
   p.push(v.adet ? `${v.adet} kayıt` : "sadece öneri listesinde");
-  if (v.son) p.push(`₺${paraFmt(v.son.birimFiyati)}/${v.son.birim === "gram" ? "kg" : "adet"}`);
+  if (v.son) p.push(`${paraFmt(v.son.birimFiyati)}₺/${v.son.birim === "gram" ? "kg" : "adet"}`);
   if (v.marketler.size) p.push([...v.marketler].slice(0, 2).join(", ") + (v.marketler.size > 2 ? "…" : ""));
   return p.join(" · ");
 }
@@ -1450,7 +1449,7 @@ function fiyatOzetHTML(gruplar, seciliHam) {
     return dizi.slice(0, 5).map((d) => `
       <button class="dagilim-satir fo-satir" data-action="fiyat-urun" data-ad="${esc(d.ad)}">
         <span class="ad">${esc(d.ad)}</span><span class="tutar ${artis ? "pahali" : "ucuz"}">${yuzdeMetni(d.yuzde)}</span>
-        <span class="fo-alt">₺${paraFmt(d.onceki.birimFiyati)} → ₺${paraFmt(d.sonraki.birimFiyati)}/${birim(d.sonraki)}${d.sonraki.marketAdi ? ` · ${esc(d.sonraki.marketAdi)}` : ""}</span>
+        <span class="fo-alt">${paraFmt(d.onceki.birimFiyati)}₺ → ${paraFmt(d.sonraki.birimFiyati)}₺/${birim(d.sonraki)}${d.sonraki.marketAdi ? ` · ${esc(d.sonraki.marketAdi)}` : ""}</span>
         <span class="bar"><i class="${artis ? "artis" : ""}" style="width:${Math.max(3, (Math.abs(d.yuzde) / max) * 100).toFixed(1)}%"></i></span>
       </button>`).join("");
   };
@@ -1479,14 +1478,14 @@ function fiyatOzetHTML(gruplar, seciliHam) {
 }
 
 /* ============ HARCAMA GRAFİKLERİ (Alışverişler sekmesi) ============ */
-// Kısa tutar: 845 → "₺845", 3.509 → "3,5 bin", 10.116 → "10 bin"
+// Kısa tutar: 845 → "845₺", 3.509 → "3,5 bin", 10.116 → "10 bin"
 function kisaTL(t) {
   const n = Number(t) || 0;
   if (n >= 1000) return `${(n / 1000).toLocaleString("tr-TR", { maximumFractionDigits: n >= 10000 ? 0 : 1 })} bin`;
-  return `₺${Math.round(n)}`;
+  return `${Math.round(n)}₺`;
 }
 // Genel çizgi grafik. noktalar: [{ t: zaman(ms), v: değer, baslik: üzerine gelince görünen yazı }]
-function cizgiGrafigiSVG(noktalarHam, { degerFmt = (v) => `₺${paraFmt(v)}`, eksenFmt = (t) => tarihKisa(t), baslik = "" } = {}) {
+function cizgiGrafigiSVG(noktalarHam, { degerFmt = (v) => `${paraFmt(v)}₺`, eksenFmt = (t) => tarihKisa(t), baslik = "" } = {}) {
   const veri = noktalarHam.filter((n) => Number.isFinite(n.v)).sort((a, b) => a.t - b.t);
   if (veri.length < 2) return "";
   const W = 320, H = 132, sol = 8, sag = 8, ust = 18, alt = 22;
@@ -1523,7 +1522,7 @@ function ayHarcamaGrafigiHTML(arsiv, ay) {
     v.v += a.urunler.reduce((s, u) => s + (u.satirToplami || 0), 0); v.adlar.push(a.isim);
     gunler.set(gun, v);
   });
-  const noktalar = [...gunler.values()].map((g) => ({ ...g, baslik: `${new Date(g.t).toLocaleDateString("tr-TR", { day: "numeric", month: "long" })} · ₺${paraFmt(g.v)} · ${g.adlar.join(", ")}` }));
+  const noktalar = [...gunler.values()].map((g) => ({ ...g, baslik: `${new Date(g.t).toLocaleDateString("tr-TR", { day: "numeric", month: "long" })} · ${paraFmt(g.v)}₺ · ${g.adlar.join(", ")}` }));
   if (noktalar.length < 2) return "";
   return cizgiGrafigiSVG(noktalar, { eksenFmt: (t) => new Date(t).toLocaleDateString("tr-TR", { day: "numeric", month: "short" }), baslik: "Ay içindeki alışverişler (günlük tutar)" });
 }
@@ -1544,10 +1543,10 @@ function marketHarcamaHTML(arsiv, market) {
   // Aradaki boş aylar da 0 olarak görünsün
   const tum = [];
   for (let k = anahtarlar[0]; k <= anahtarlar[anahtarlar.length - 1]; k = ayKaydir(k, 1)) tum.push(k);
-  const noktalar = tum.map((k) => { const [y, m] = k.split("-").map(Number); return { t: new Date(y, m - 1, 15).getTime(), v: aylar[k] || 0, baslik: `${ayAdi(k)} · ₺${paraFmt(aylar[k] || 0)}` }; });
+  const noktalar = tum.map((k) => { const [y, m] = k.split("-").map(Number); return { t: new Date(y, m - 1, 15).getTime(), v: aylar[k] || 0, baslik: `${ayAdi(k)} · ${paraFmt(aylar[k] || 0)}₺` }; });
   return `
     <div class="market-harcama">
-      <div class="mh-ust"><b>${esc(market)}</b><span>${adet} alışveriş · toplam ₺${paraFmt(toplam)} · ortalama ₺${paraFmt(toplam / adet)}</span></div>
+      <div class="mh-ust"><b>${esc(market)}</b><span>${adet} alışveriş · toplam ${paraFmt(toplam)}₺ · ortalama ${paraFmt(toplam / adet)}₺</span></div>
       ${noktalar.length >= 2
         ? cizgiGrafigiSVG(noktalar, { eksenFmt: (t) => ayAdi(ayAnahtari(t), true) + " " + String(new Date(t).getFullYear()).slice(2), baslik: "Aylara göre harcama" })
         : `<div class="mh-tek">Sadece ${ayAdi(anahtarlar[0])} ayında alışveriş var; grafik için en az iki ay gerekir.</div>`}
@@ -1567,7 +1566,7 @@ function alisverisDagilimHTML(a) {
       <p class="dagilim-baslik">Hangi ürüne ne kadar ödendi</p>
       ${satirlar.map(([ad, t]) => `
         <div class="dagilim-satir">
-          <span class="ad">${esc(ad)}</span><span class="tutar">₺${paraFmt(t)} <em>%${Math.round((t / toplam) * 100)}</em></span>
+          <span class="ad">${esc(ad)}</span><span class="tutar">${paraFmt(t)}₺ <em>%${Math.round((t / toplam) * 100)}</em></span>
           <span class="bar"><i style="width:${Math.max(3, (t / max) * 100).toFixed(1)}%"></i></span>
         </div>`).join("")}
     </div>`;
@@ -2114,7 +2113,7 @@ function onerileriGoster(sorgu, kutuId = "oneri-kutu") {
     const k = kayitlar[n.trim().toLocaleLowerCase("tr")];
     return `<button type="button" role="option" data-oneri="${i}">
       <span>${esc(n)}</span>
-      ${k ? `<small>₺${paraFmt(k.fiyat)} / ${k.birim==="gram" ? `${miktarFmt(k.miktar)} g` : `${miktarFmt(k.miktar)} adet`}</small>` : ""}
+      ${k ? `<small>${paraFmt(k.fiyat)}₺ / ${k.birim==="gram" ? `${miktarFmt(k.miktar)} g` : `${miktarFmt(k.miktar)} adet`}</small>` : ""}
     </button>`;
   }).join("");
   kutu.classList.add("acik");
@@ -2211,12 +2210,12 @@ function renderPreview() {
   box.innerHTML = `
     <div class="preview-row">
       <span>${S.birim==="gram"?"Kilogram fiyatı":"Birim (tane) fiyatı"}</span>
-      <span style="color:${bf?"var(--green)":"var(--muted)"}">${bf?`₺${paraFmt(bf)} / ${S.birim==="gram"?"kg":"adet"}`:"—"}</span>
+      <span style="color:${bf?"var(--green)":"var(--muted)"}">${bf?`${paraFmt(bf)}₺ / ${S.birim==="gram"?"kg":"adet"}`:"—"}</span>
     </div>
     ${S.kacTane>=1 && satirToplami ? `
     <div class="preview-sub">
       <span>${S.kacTane} tane toplamı</span>
-      <span>₺${paraFmt(satirToplami)}</span>
+      <span>${paraFmt(satirToplami)}₺</span>
     </div>`:""}
   `;
   const kgOnizleme = document.getElementById("kg-hesap-onizleme");
@@ -2224,11 +2223,11 @@ function renderPreview() {
     kgOnizleme.innerHTML = kgModuAktif ? `
       <div class="preview-row">
         <span style="color:var(--green);">Hesaplanan toplam fiyat</span>
-        <span style="color:${fiyat>0?"var(--green)":"var(--muted)"}">${fiyat>0?`₺${paraFmt(fiyat)}`:"—"}</span>
+        <span style="color:${fiyat>0?"var(--green)":"var(--muted)"}">${fiyat>0?`${paraFmt(fiyat)}₺`:"—"}</span>
       </div>` : adetToplamModuAktif ? `
       <div class="preview-row">
-        <span style="color:var(--green);">Hesaplanan paket fiyatı${S.kacTane>1 && fiyat>0 ? `<span style="display:block; font-size:9.5px; font-weight:500; color:var(--muted);">₺${paraFmt(fiyat*S.kacTane)}, ${S.kacTane} pakete bölündü</span>` : ""}</span>
-        <span style="color:${fiyat>0?"var(--green)":"var(--muted)"}">${fiyat>0?`₺${paraFmt(fiyat)} / paket`:"—"}</span>
+        <span style="color:var(--green);">Hesaplanan paket fiyatı${S.kacTane>1 && fiyat>0 ? `<span style="display:block; font-size:9.5px; font-weight:500; color:var(--muted);">${paraFmt(fiyat*S.kacTane)}₺, ${S.kacTane} pakete bölündü</span>` : ""}</span>
+        <span style="color:${fiyat>0?"var(--green)":"var(--muted)"}">${fiyat>0?`${paraFmt(fiyat)}₺ / paket`:"—"}</span>
       </div>` : "";
   }
   document.getElementById("submit-btn").disabled = !gecerli;
@@ -2358,13 +2357,12 @@ function renderList() {
         <div class="item-name ${baskasi?"baskasi":""}">
           ${esc(u.ad)}
           ${u.kacTane===0?`<span class="item-tag tag-kacTane">almadım, fiyat takibi</span>`:""}
-          ${u.kacTane>1?`<span class="item-tag tag-kacTane">×${u.kacTane}</span>`:""}
           ${baskasi?`<span class="item-tag tag-baskasi">${u.kacTane>1?`${u.baskasiAdet}/${u.kacTane} `:""}${u.kimIcin?esc(u.kimIcin)+" için":"başkası için"}</span>`:""}
         </div>
-        <div class="item-sub">${u.birim==="gram"?`${miktarFmt(u.miktar)} g · ₺${paraFmt(u.birimFiyati)}/kg${adetFiyatiEki(u)}`:`${miktarFmt(u.miktar)} adet/paket · ₺${paraFmt(u.birimFiyati)}/adet`}${u.marketAdi?` · ${esc(u.marketAdi)}`:""}</div>
+        <div class="item-sub">${urunAltBilgi(u)}${u.marketAdi?` · ${esc(u.marketAdi)}`:""}</div>
         ${baskasi?`<input class="kim-input" data-action="kimicin" data-id="${u.id}" placeholder="kimin için? (isim yaz)" value="${esc(u.kimIcin||"")}" onclick="event.stopPropagation()" />`:""}
       </div>
-      <span class="item-price ${baskasi?"baskasi":""}">₺${paraFmt(u.satirToplami)}${adetCarpimHTML(u)}</span>
+      <span class="item-price ${baskasi?"baskasi":""}">${paraFmt(u.satirToplami)}₺${adetCarpimHTML(u)}</span>
       <div class="reorder-actions">
         <button data-action="yukari" data-id="${u.id}" ${i===0?"disabled":""} aria-label="Yukarı taşı">${IKON.yukari}</button>
         <button data-action="asagi" data-id="${u.id}" ${i===S.urunler.length-1?"disabled":""} aria-label="Aşağı taşı">${IKON.asagi}</button>
@@ -2394,7 +2392,7 @@ function renderBaska() {
 
   toggleWrap.innerHTML = `
     <button class="baska-toggle" data-action="baska-toggle">
-      <span>👤 Başkaları için (${adetBaskasi} adet · ₺${paraFmt(toplamBaskasi)})</span>
+      <span>👤 Başkaları için (${adetBaskasi} adet · ${paraFmt(toplamBaskasi)}₺)</span>
       <span style="font-size:10px; color:var(--purple);">${S.baskaAcik?"gizle":"göster"}</span>
     </button>`;
 
@@ -2412,8 +2410,8 @@ function renderBaska() {
   panelWrap.innerHTML = `<div class="baska-panel">` + Object.entries(gruplar).map(([kisi, liste]) => {
     const grupToplami = liste.reduce((a,u)=>a + u.fiyat*u.baskasiAdet, 0);
     return `
-      <div class="baska-group-head"><span>${esc(kisi)}</span><span>₺${paraFmt(grupToplami)}</span></div>
-      ${liste.map(u=>`<div class="baska-item"><span>${esc(u.ad)} ${u.kacTane>1?`(${u.baskasiAdet}/${u.kacTane})`:""}</span><span>₺${paraFmt(u.fiyat*u.baskasiAdet)}</span></div>`).join("")}
+      <div class="baska-group-head"><span>${esc(kisi)}</span><span>${paraFmt(grupToplami)}₺</span></div>
+      ${liste.map(u=>`<div class="baska-item"><span>${esc(u.ad)} ${u.kacTane>1?`(${u.baskasiAdet}/${u.kacTane})`:""}</span><span>${paraFmt(u.fiyat*u.baskasiAdet)}₺</span></div>`).join("")}
       <div style="padding-bottom:8px;"></div>
     `;
   }).join("") + `</div>`;
@@ -2468,7 +2466,7 @@ function kategoriSecHTML(yer) {
 }
 
 // Gramla girilen üründe 1 tanesinin (paket/adet) fiyatı: kg fiyatının yanında gösterilir
-const UYGULAMA_SURUMU = "v30";
+const UYGULAMA_SURUMU = "v31";
 function tekAdetFiyati(u) {
   if (!u) return 0;
   const f = Number(u.fiyat);
@@ -2478,14 +2476,18 @@ function tekAdetFiyati(u) {
   const bf = Number(u.birimFiyati), m = Number(u.miktar);
   return bf > 0 && m > 0 ? (u.birim === "gram" ? bf * m / 1000 : bf * m) : 0;
 }
-function adetFiyatiEki(u) {
-  const f = tekAdetFiyati(u);
-  return f > 0 ? ` · 1 adet ₺${paraFmt(f)}` : "";
+// Ürün satırının alt bilgisi:
+//  gram → "1.754 g · 59,90₺/kg" (sadece kg fiyatı)
+//  adet → "30 adet/koli · 4,83₺/adet · 1 koli 145,00₺" (kolide 1'den fazla adet varsa koli fiyatı da)
+function urunAltBilgi(u) {
+  if (u.birim === "gram") return `${miktarFmt(u.miktar)} g · ${paraFmt(u.birimFiyati)}₺/kg`;
+  const m = Number(u.miktar) || 0, koli = tekAdetFiyati(u);
+  return `${miktarFmt(m)} adet/koli · ${paraFmt(u.birimFiyati)}₺/adet${m > 1 && koli > 0 ? ` · 1 koli ${paraFmt(koli)}₺` : ""}`;
 }
-// Sağdaki tutarın altında: birden fazla alındıysa "3 × ₺62,00"
+// Sağdaki tutarın altında: birden fazla alındıysa "3 × 62,00₺"
 function adetCarpimHTML(u) {
   const n = Number(u.kacTane) || 0, f = tekAdetFiyati(u);
-  return n > 1 && f > 0 ? `<span class="adet-carpim">${n} × ₺${paraFmt(f)}</span>` : "";
+  return n > 1 && f > 0 ? `<span class="adet-carpim">${n} × ${paraFmt(f)}₺</span>` : "";
 }
 
 function alisverisiKaydet(yeniListe = true) {
@@ -2610,7 +2612,7 @@ function renderGecmis() {
             ${sonuc.kayitlar.map(kay => `
               <button data-action="kayittan-duzenle" data-arsiv="${kay.arsivId}" data-urun="${kay.urunId}" style="width:100%; display:flex; align-items:center; justify-content:space-between; padding:6px 16px; background:none; border:none; cursor:pointer; text-align:left;">
                 <span style="font-size:11px; color:var(--muted);">${new Date(kay.tarih).toLocaleDateString("tr-TR",{day:"2-digit",month:"short",year:"numeric"})}${kay.marketAdi?` · ${esc(kay.marketAdi)}`:""}</span>
-                <span style="font-size:11.5px; font-weight:700; color:var(--ink); font-family:var(--num-font);">₺${paraFmt(kay.birimFiyati)}/${kay.birim==="gram"?"kg":"adet"}</span>
+                <span style="font-size:11.5px; font-weight:700; color:var(--ink); font-family:var(--num-font);">${paraFmt(kay.birimFiyati)}₺/${kay.birim==="gram"?"kg":"adet"}</span>
               </button>
             `).join("")}
           </div>
@@ -2631,7 +2633,7 @@ function renderGecmis() {
               <button data-action="karsilastirma-toggle" data-ad="${esc(k.ad)}" style="width:100%; display:flex; align-items:center; justify-content:space-between; padding:10px 16px; background:none; border:none; cursor:pointer; text-align:left;">
                 <div style="min-width:0;">
                   <div class="compare-name">${esc(k.ad)}</div>
-                  <div class="compare-sub">₺${paraFmt(k.onceki.birimFiyati)}${k.onceki.marketAdi?` (${esc(k.onceki.marketAdi)})`:""} → ₺${paraFmt(k.sonraki.birimFiyati)}${k.sonraki.marketAdi?` (${esc(k.sonraki.marketAdi)})`:""} /${k.birim==="gram"?"kg":"adet"}</div>
+                  <div class="compare-sub">${paraFmt(k.onceki.birimFiyati)}₺${k.onceki.marketAdi?` (${esc(k.onceki.marketAdi)})`:""} → ${paraFmt(k.sonraki.birimFiyati)}₺${k.sonraki.marketAdi?` (${esc(k.sonraki.marketAdi)})`:""} /${k.birim==="gram"?"kg":"adet"}</div>
                 </div>
                 <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
                   <div class="compare-delta" style="color:${renk}">${ok} ${artti?"+":""}${paraFmt(k.yuzde)}%</div>
@@ -2650,7 +2652,7 @@ function renderGecmis() {
                         <div style="font-size:9px; color:var(--muted);">${esc(kay.alisverisIsim||"")}${kay.marketAdi?` · ${esc(kay.marketAdi)}`:""}</div>
                       </div>
                       <div style="display:flex; align-items:center; gap:5px; flex-shrink:0;">
-                        <span style="font-size:11px; font-weight:700; color:var(--ink); font-family:var(--num-font);">₺${paraFmt(kay.birimFiyati)}/${kay.birim==="gram"?"kg":"adet"}</span>
+                        <span style="font-size:11px; font-weight:700; color:var(--ink); font-family:var(--num-font);">${paraFmt(kay.birimFiyati)}₺/${kay.birim==="gram"?"kg":"adet"}</span>
                         <span style="color:var(--green); font-size:11px;">✏️</span>
                       </div>
                     </button>
@@ -2720,7 +2722,7 @@ function renderGecmis() {
           <div style="display:flex; align-items:center; gap:8px;">
             ${acik && S.arsivIsimDuzenle !== a.id ? `<button data-action="arsiv-isim-duzenle" data-id="${a.id}" style="background:none;border:none;cursor:pointer;">✏️</button>` : ""}
             ${S.arsivIsimDuzenle === a.id ? `<button data-action="arsiv-isim-kaydet" data-id="${a.id}" style="background:none;border:none;cursor:pointer; color:var(--green); font-size:11px; font-weight:700;">Kaydet</button>` : ""}
-            <span class="archive-total">₺${paraFmt(t)}</span>
+            <span class="archive-total">${paraFmt(t)}₺</span>
             <button data-action="arsiv-toggle" data-id="${a.id}" style="background:none;border:none;cursor:pointer;">${acik?"︿":"﹀"}</button>
           </div>
         </div>
@@ -2759,9 +2761,9 @@ function renderPuan() {
                 <span style="font-size:9px; padding:2px 6px; border-radius:999px; background:rgba(31,122,92,0.1); color:var(--green); font-weight:700;">${esc(k.kategori||"Tümü")}</span>
                 ${idx===0 && k.kazanilan>0 ? `<span style="font-size:9px; padding:2px 6px; border-radius:999px; background:rgba(31,122,92,0.1); color:var(--green); font-weight:700;">en iyi</span>` : ""}
               </div>
-              <div class="compare-sub">${esc(kuralTipiBul(k.kural).ad)} · Her ₺${paraFmt(k.esik)}'ye ₺${paraFmt(k.puan)} ${k.tavan?`· tavan ₺${paraFmt(k.tavan)}`:""}${k.tavanaTakildi?" · tavana takıldı":""}</div>
+              <div class="compare-sub">${esc(kuralTipiBul(k.kural).ad)} · Her ${paraFmt(k.esik)}₺'ye ${paraFmt(k.puan)}₺ ${k.tavan?`· tavan ${paraFmt(k.tavan)}₺`:""}${k.tavanaTakildi?" · tavana takıldı":""}</div>
             </div>
-            <span class="compare-delta" style="color:${k.kazanilan>0?'var(--green)':'var(--muted)'}">₺${paraFmt(k.kazanilan)}</span>
+            <span class="compare-delta" style="color:${k.kazanilan>0?'var(--green)':'var(--muted)'}">${paraFmt(k.kazanilan)}₺</span>
           </div>
         `).join("")}
       </div>
@@ -2774,7 +2776,7 @@ function renderPuan() {
       <summary style="font-size:11px; color:var(--green); font-weight:700; cursor:pointer;">Tek işlem dene (hızlı simülasyon)</summary>
       <div style="border-radius:16px; padding:14px; margin-top:8px; background:var(--card); box-shadow:0 8px 24px -8px rgba(22,36,28,0.12);">
         <label style="font-size:10px; color:var(--muted); font-weight:600; padding-left:2px;">DENENECEK TUTAR (₺)</label>
-        <input type="text" id="kk-hesap-tutari" inputmode="decimal" placeholder="Boş bırakırsan şu anki liste toplamı: ₺${paraFmt(toplamSimdi)}" value="${esc(S.kkHesapTutari||"")}" style="margin-top:4px; font-family:var(--num-font);" />
+        <input type="text" id="kk-hesap-tutari" inputmode="decimal" placeholder="Boş bırakırsan şu anki liste toplamı: ${paraFmt(toplamSimdi)}₺" value="${esc(S.kkHesapTutari||"")}" style="margin-top:4px; font-family:var(--num-font);" />
         <div id="kk-simulasyon-sonuc" style="margin-top:10px;">${renderSimulasyonIcerik(simulasyon)}</div>
         <p style="font-size:9px; color:var(--muted); margin-top:8px;">Bu, tek bir alışverişte bu tutarı harcarsan ne kazanacağını gösterir.</p>
       </div>
@@ -2872,7 +2874,7 @@ function renderPuan() {
             <span style="font-size:9px; padding:2px 6px; border-radius:999px; background:rgba(124,92,252,0.1); color:var(--purple); font-weight:700;">${esc(k.kanal)}</span>
             <span style="font-size:9px; padding:2px 6px; border-radius:999px; background:rgba(31,122,92,0.1); color:var(--green); font-weight:700;">${esc(k.kategori||"Tümü")}</span>
           </div>
-          <div style="font-size:10px; color:var(--muted);">₺${paraFmt(k.esik)} → ₺${paraFmt(k.puan)} ${k.tavan?`(tavan ₺${paraFmt(k.tavan)})`:"(tavansız)"} · ${esc(kuralTipiBul(k.kural).ad)}</div>
+          <div style="font-size:10px; color:var(--muted);">${paraFmt(k.esik)}₺ → ${paraFmt(k.puan)}₺ ${k.tavan?`(tavan ${paraFmt(k.tavan)}₺)`:"(tavansız)"} · ${esc(kuralTipiBul(k.kural).ad)}</div>
         </div>
         <div style="display:flex; align-items:center; gap:10px; flex-shrink:0;">
           <button data-action="kk-duzenle" data-id="${k.id}" style="background:none;border:none;cursor:pointer;">✏️</button>
@@ -2893,7 +2895,7 @@ function renderSimulasyonIcerik(simulasyon) {
   return simulasyon.map(k => `
     <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:5px;">
       <span style="font-size:11px;">${esc(k.banka)} <span style="color:var(--muted);">(${esc(k.kanal)})</span></span>
-      <span style="font-size:12px; font-weight:700; color:${k.kazanilan>0?'var(--green)':'var(--muted)'}; font-family:var(--num-font);">₺${paraFmt(k.kazanilan)}</span>
+      <span style="font-size:12px; font-weight:700; color:${k.kazanilan>0?'var(--green)':'var(--muted)'}; font-family:var(--num-font);">${paraFmt(k.kazanilan)}₺</span>
     </div>
   `).join("");
 }
@@ -2928,23 +2930,23 @@ function arsivDraftOnizlemeHTML(d) {
   const hesapSatiri = kgModu ? `
     <div class="preview-row" style="margin-bottom:6px;">
       <span>Hesaplanan toplam fiyat</span>
-      <span style="color:${fiyat>0?"var(--green)":"var(--muted)"}">${fiyat>0?`₺${paraFmt(fiyat)}`:"—"}</span>
+      <span style="color:${fiyat>0?"var(--green)":"var(--muted)"}">${fiyat>0?`${paraFmt(fiyat)}₺`:"—"}</span>
     </div>` : adetToplamModu ? `
     <div class="preview-row" style="margin-bottom:6px;">
-      <span>Hesaplanan paket fiyatı${kacTane>1 && fiyat>0 ? `<span style="display:block; font-size:9px; font-weight:500; color:var(--muted);">₺${paraFmt(fiyat*kacTane)}, ${kacTane} pakete bölündü</span>` : ""}</span>
-      <span style="color:${fiyat>0?"var(--green)":"var(--muted)"}">${fiyat>0?`₺${paraFmt(fiyat)} / paket`:"—"}</span>
+      <span>Hesaplanan paket fiyatı${kacTane>1 && fiyat>0 ? `<span style="display:block; font-size:9px; font-weight:500; color:var(--muted);">${paraFmt(fiyat*kacTane)}₺, ${kacTane} pakete bölündü</span>` : ""}</span>
+      <span style="color:${fiyat>0?"var(--green)":"var(--muted)"}">${fiyat>0?`${paraFmt(fiyat)}₺ / paket`:"—"}</span>
     </div>` : "";
   return `
     ${hesapSatiri}
     <div class="preview" style="margin-top:0; background:var(--card);">
       <div class="preview-row">
         <span>${d.birim==="gram"?"Kilogram fiyatı":"Birim (tane) fiyatı"}</span>
-        <span style="color:${bf?"var(--green)":"var(--muted)"}">${bf?`₺${paraFmt(bf)} / ${d.birim==="gram"?"kg":"adet"}`:"—"}</span>
+        <span style="color:${bf?"var(--green)":"var(--muted)"}">${bf?`${paraFmt(bf)}₺ / ${d.birim==="gram"?"kg":"adet"}`:"—"}</span>
       </div>
       ${kacTane>=1 && satirToplami ? `
       <div class="preview-sub">
         <span>${kacTane} tane toplamı</span>
-        <span>₺${paraFmt(satirToplami)}</span>
+        <span>${paraFmt(satirToplami)}₺</span>
       </div>` : ""}
     </div>`;
 }
@@ -3024,7 +3026,7 @@ function renderArsivDetay(a) {
         ${baskaGirdileri.map(([kisi, tutar]) => `
           <div style="display:flex; align-items:center; justify-content:space-between;">
             <span style="font-size:10.5px;">${esc(kisi)}</span>
-            <span style="font-size:10.5px; font-weight:700; color:var(--purple); font-family:var(--num-font);">₺${paraFmt(tutar)}</span>
+            <span style="font-size:10.5px; font-weight:700; color:var(--purple); font-family:var(--num-font);">${paraFmt(tutar)}₺</span>
           </div>
         `).join("")}
       </div>` : ""}
@@ -3039,21 +3041,18 @@ function renderArsivDetay(a) {
           return renderArsivDraftKutusu(S.arsivDraft);
         }
         const baskasi = (u.baskasiAdet||0) > 0;
-        const altBilgi = (u.birim === "gram"
-          ? `${miktarFmt(u.miktar)} g · ₺${paraFmt(u.birimFiyati)}/kg${adetFiyatiEki(u)}`
-          : `${miktarFmt(u.miktar)} adet/koli · ₺${paraFmt(u.birimFiyati)}/adet`) + (u.marketAdi ? ` · ${esc(u.marketAdi)}` : "");
+        const altBilgi = urunAltBilgi(u) + (u.marketAdi ? ` · ${esc(u.marketAdi)}` : "");
         return `
         <div class="archive-item" style="align-items:flex-start;">
           <div style="min-width:0; padding-right:8px;">
             <div class="name" style="color:${baskasi?"var(--purple)":"var(--ink)"}; font-weight:600;">
               ${esc(u.ad)}
-              ${u.kacTane>1?`<span class="item-tag tag-kacTane" style="margin-left:4px;">×${u.kacTane}</span>`:""}
               ${baskasi?`<span class="item-tag tag-baskasi" style="margin-left:4px;">${u.kimIcin?esc(u.kimIcin)+" için":"başkası için"}</span>`:""}
             </div>
             <div style="font-size:9.5px; color:var(--muted); margin-top:1px;">${altBilgi}</div>
           </div>
           <span style="display:flex; align-items:center; gap:6px; flex-shrink:0; margin-top:1px;">
-            <span style="display:flex; flex-direction:column; align-items:flex-end;">₺${paraFmt(u.satirToplami)}${adetCarpimHTML(u)}</span>
+            <span style="display:flex; flex-direction:column; align-items:flex-end;">${paraFmt(u.satirToplami)}₺${adetCarpimHTML(u)}</span>
             <button data-action="arsiv-urun-duzenle" data-arsiv="${a.id}" data-urun="${u.id}" style="background:none;border:none;cursor:pointer;">✏️</button>
             <button data-action="arsiv-urun-sil" data-arsiv="${a.id}" data-urun="${u.id}" style="background:none;border:none;cursor:pointer;">🗑️</button>
           </span>
@@ -3192,13 +3191,13 @@ function renderSticky() {
       ${toplamBaskasi>0?`
       <div class="sticky-baska">
         <span class="sticky-baska-label">👤 Başkası için (${adetBaskasi} adet)</span>
-        <span class="sticky-baska-val">₺${paraFmt(toplamBaskasi)}</span>
+        <span class="sticky-baska-val">${paraFmt(toplamBaskasi)}₺</span>
       </div>`:""}
       <div class="sticky-main">
         <div>
           <div class="sticky-total-label">Toplam · ${S.urunler.length} kalem</div>
-          <div class="sticky-total-val">₺${paraFmt(toplam)}</div>
-          ${toplamBaskasi>0?`<div class="sticky-self">Kendim: ₺${paraFmt(toplam-toplamBaskasi)}</div>`:""}
+          <div class="sticky-total-val">${paraFmt(toplam)}₺</div>
+          ${toplamBaskasi>0?`<div class="sticky-self">Kendim: ${paraFmt(toplam-toplamBaskasi)}₺</div>`:""}
         </div>
         <button class="sticky-bitir" data-action="kaydet-panel-ac">Alışverişi bitir</button>
       </div>
