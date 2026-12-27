@@ -140,7 +140,7 @@
   .oneri-kutu.acik{display:block;}
   .oneri-kutu button{width:100%; display:flex; align-items:center; justify-content:space-between; gap:8px; padding:10px 12px; border:none; border-bottom:1px solid var(--line); background:none; text-align:left; font-size:13.5px; color:var(--ink); cursor:pointer;}
   .oneri-kutu button:last-child{border-bottom:none;}
-  .oneri-kutu button:active{background:var(--soft);}
+  .oneri-kutu button:active, .oneri-kutu button.vurgulu{background:var(--sec-yesil); color:var(--sec-yesil-yazi);}
   .oneri-kutu small{font-size:10.5px; color:var(--muted); flex-shrink:0;}
   .datalist-hint{font-size:9.5px; color:var(--faint); margin-top:4px; padding-left:2px;}
 
@@ -360,6 +360,18 @@
   .alisveris-dagilim .bar{background:var(--card);}
   .dagilim-satir .tutar em{font-style:normal; font-weight:600; color:var(--muted); font-size:10.5px; margin-left:3px;}
   .ozet-kart .grafik-kutu{margin-top:12px;}
+  .kat-liste{display:flex; flex-wrap:wrap; gap:6px; margin-top:4px;}
+  .kat-chip{padding:6px 11px; border-radius:999px; border:1px solid var(--line); cursor:pointer; font-size:11.5px; font-weight:650; background:var(--card); color:var(--ink);}
+  .kat-chip.active{background:var(--sec-yesil); color:var(--sec-yesil-yazi); border-color:rgba(31,122,92,0.35);}
+  .kat-wrap{margin:0 0 10px;}
+  .kat-wrap .kat-liste{flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; padding-bottom:2px;}
+  .kat-wrap .kat-liste::-webkit-scrollbar{display:none;}
+  .kat-wrap .kat-chip{flex-shrink:0;}
+  .kaydet-butonlar{display:grid !important; grid-template-columns:1fr 1fr 1.6fr; gap:6px !important;}
+  .kaydet-butonlar button{padding:11px 6px !important; line-height:1.2;}
+  .btn-kaydet{background:var(--sec-yesil); color:var(--sec-yesil-yazi);}
+  .kaydet-ipucu{font-size:10.5px; color:var(--muted); margin-top:8px; line-height:1.4;}
+  .kayitli-not{font-size:11.5px; line-height:1.45; color:var(--sec-yesil-yazi); background:var(--sec-yesil); border-radius:var(--r-md); padding:9px 11px; margin-bottom:8px;}
   /* ---- Onay penceresi ---- */
   .onay-perde{position:fixed; inset:0; z-index:100; background:rgba(22,36,28,0.45); display:flex; align-items:flex-end; justify-content:center; padding:16px 16px calc(16px + env(safe-area-inset-bottom, 0px)); opacity:0; transition:opacity .15s;}
   .onay-perde.acik{opacity:1;}
@@ -551,7 +563,9 @@ let S = {
   kkHesapTutari: "",
   kkKategori: "Tümü",
   karsilastirmaArama: "",
-  aktifKategori: "Market",
+  aktifKategori: (() => { try { return localStorage.getItem("ml_aktif_kategori") || "Market"; } catch (e) { return "Market"; } })(),
+  // "Kaydet" ile Geçmiş'e yazılmış ama listesi duran alışveriş: tekrar kaydedilince aynı kayıt güncellenir
+  kayitliArsivId: (() => { try { return Number(localStorage.getItem("ml_kayitli_arsiv")) || null; } catch (e) { return null; } })(),
   editingId: null,
   arama: "",
   mod: "liste",
@@ -1682,6 +1696,11 @@ function formHTML() {
   const adetToplam = S.birim === "adet" && S.girisModu === "toplam";
   const sik = S.editingId ? [] : sikAlinanlar();
   return `
+    ${S.editingId ? "" : `
+    <div class="kat-wrap">
+      <span class="alan-etiket">Bu alışverişin kategorisi</span>
+      <div class="kat-liste" id="kat-liste-form">${kategoriSecHTML("form")}</div>
+    </div>`}
     ${sik.length ? `
     <div class="sik-wrap" id="sik-alinanlar">
       <span class="alan-etiket">Sık aldıkların</span>
@@ -1752,7 +1771,7 @@ function sayfaBasligi() {
   if (S.mod === "yedek") return { baslik: "Yedek", alt: "" };
   const adet = S.urunler.reduce((a,u)=>a+u.kacTane,0);
   const sepetteSayi = S.urunler.filter(u => u.sepette).length;
-  return { baslik: "Alışveriş listesi", alt: S.urunler.length ? `${S.urunler.length} kalem · ${adet} ürün${sepetteSayi ? ` · ${sepetteSayi}/${S.urunler.length} sepette` : ""}` : "" };
+  return { baslik: "Alışveriş listesi", alt: S.urunler.length ? `${esc(S.aktifKategori || "Market")} · ${S.urunler.length} kalem · ${adet} ürün${sepetteSayi ? ` · ${sepetteSayi}/${S.urunler.length} sepette` : ""}` : "" };
 }
 
 function render() {
@@ -2006,7 +2025,7 @@ function bindForm() {
   // Öneri listesi (kelime sırasından bağımsız arama)
   adInput.addEventListener("input", () => { onerileriGoster(adInput.value); renderPreview(); });
   adInput.addEventListener("blur", () => setTimeout(() => onerileriGoster(""), 150));
-  adInput.addEventListener("keydown", (e) => { if (e.key === "Escape") onerileriGoster(""); });
+  adInput.addEventListener("keydown", (e) => oneriKlavye(e, "oneri-kutu"));
 
   adInput.addEventListener("input", () => {
     const kayit = tumUrunKayitlari()[adInput.value.trim().toLocaleLowerCase("tr")];
@@ -2046,11 +2065,33 @@ function oneriListesi(sorgu) {
     .slice(0, 6);
 }
 let sonOneriKutu = "oneri-kutu";
+let oneriVurgu = -1; // klavyeyle işaretlenen öneri (-1: yok)
+// Öneri listesinde klavye: ↓/↑ gezinir, Enter seçer, Esc kapatır
+function oneriKlavye(e, kutuId) {
+  const kutu = document.getElementById(kutuId);
+  const acik = kutu && kutu.classList.contains("acik") && sonOneriKutu === kutuId && sonOneriler.length > 0;
+  if (e.key === "Escape") { if (acik) { e.preventDefault(); onerileriGoster("", kutuId); } return; }
+  if (!acik) return;
+  const n = sonOneriler.length;
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    oneriVurgu = e.key === "ArrowDown" ? (oneriVurgu + 1) % n : (oneriVurgu <= 0 ? n - 1 : oneriVurgu - 1);
+    kutu.querySelectorAll("[data-oneri]").forEach((b, i) => {
+      b.classList.toggle("vurgulu", i === oneriVurgu);
+      b.setAttribute("aria-selected", i === oneriVurgu ? "true" : "false");
+      if (i === oneriVurgu) b.scrollIntoView({ block: "nearest" });
+    });
+  } else if (e.key === "Enter" && oneriVurgu >= 0) {
+    e.preventDefault();
+    oneriSec(oneriVurgu);
+  }
+}
 // kutuId: "oneri-kutu" (ürün ekleme penceresi) ya da "arsiv-oneri-kutu" (Geçmiş'teki düzenleme kutusu)
 function onerileriGoster(sorgu, kutuId = "oneri-kutu") {
   const kutu = document.getElementById(kutuId);
   if (!kutu) return;
   sonOneriKutu = kutuId;
+  oneriVurgu = -1;
   sonOneriler = oneriListesi(sorgu);
   if (sonOneriler.length === 0) { kutu.innerHTML = ""; kutu.classList.remove("acik"); return; }
   const kayitlar = tumUrunKayitlari();
@@ -2368,7 +2409,11 @@ function renderSaveCard() {
   const el = document.getElementById("save-card-wrap");
   if (S.urunler.length === 0) { el.innerHTML = ""; return; }
   if (!S.kaydetPaneliAcik) {
-    el.innerHTML = `<button class="save-btn" data-action="kaydet-panel-ac">✓ Alışverişi bitir ve kaydet</button>`;
+    const k = kayitliArsiv();
+    el.innerHTML = k
+      ? `<div class="kayitli-not">✓ Bu liste Geçmiş'e <b>${esc(k.isim)}</b> olarak kaydedildi. Değişiklik yaparsan aşağıdan tekrar kaydet; aynı kayıt güncellenir.</div>
+         <button class="save-btn" data-action="kaydet-panel-ac">✓ Değişiklikleri kaydet</button>`
+      : `<button class="save-btn" data-action="kaydet-panel-ac">✓ Alışverişi bitir ve kaydet</button>`;
   } else {
     el.innerHTML = `
       <div class="save-panel">
@@ -2381,21 +2426,33 @@ function renderSaveCard() {
           <div id="kaydet-isim-onizleme" style="font-size:13px; font-weight:700; color:var(--ink); margin-top:2px;">${esc(kayitIsmiOlustur(S.kaydetTarih, S.kaydetMarket))}</div>
         </div>
         <label style="margin-top:8px; display:block;">Kategori</label>
-        <div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:4px;">
-          ${tumKategoriler().map(k => `
-            <button data-action="aktif-kategori" data-kategori="${esc(k)}" style="padding:5px 10px; border-radius:999px; border:none; cursor:pointer; font-size:10.5px; font-weight:700; background:${(S.aktifKategori||"Market")===k?'var(--green)':'var(--bg)'}; color:${(S.aktifKategori||"Market")===k?'#fff':'var(--ink)'};">${esc(k)}</button>
-          `).join("")}
-        </div>
+        <div class="kat-liste" id="kat-liste-kaydet">${kategoriSecHTML("kaydet")}</div>
         <input type="text" id="aktif-kategori-input" placeholder="ya da yeni bir kategori yaz" value="${(S.aktifKategori && !tumKategoriler().includes(S.aktifKategori)) ? esc(S.aktifKategori) : ""}" style="margin-top:6px; font-size:11.5px;" />
-        <div class="actions">
+        <div class="actions kaydet-butonlar">
           <button class="btn-cancel" data-action="kaydet-panel-iptal">Vazgeç</button>
-          <button class="btn-confirm" data-action="alisveris-kaydet">Kaydet ve Yeni Listeye Başla</button>
+          <button class="btn-kaydet" data-action="alisveris-kaydet-kal">Kaydet</button>
+          <button class="btn-confirm" data-action="alisveris-kaydet">Kaydet ve yeni listeye başla</button>
         </div>
+        <div class="kaydet-ipucu">“Kaydet” Geçmiş'e kaydeder ama listeyi silmez; “Kaydet ve yeni listeye başla” kaydedip listeyi boşaltır.</div>
       </div>`;
   }
 }
 
-function alisverisiKaydet() {
+function listeAyariKaydet() {
+  try {
+    localStorage.setItem("ml_aktif_kategori", S.aktifKategori || "Market");
+    if (S.kayitliArsivId) localStorage.setItem("ml_kayitli_arsiv", String(S.kayitliArsivId)); else localStorage.removeItem("ml_kayitli_arsiv");
+  } catch (e) {}
+}
+function kayitliArsiv() { return S.kayitliArsivId ? S.arsiv.find(a => a.id === S.kayitliArsivId) || null : null; }
+function kategoriSecHTML(yer) {
+  const aktif = S.aktifKategori || "Market";
+  const liste = tumKategoriler();
+  if (!liste.includes(aktif)) liste.push(aktif);
+  return liste.map(k => `<button type="button" class="kat-chip ${aktif === k ? "active" : ""}" data-action="aktif-kategori" data-kategori="${esc(k)}" data-yer="${yer}">${esc(k)}</button>`).join("");
+}
+
+function alisverisiKaydet(yeniListe = true) {
   if (S.urunler.length === 0) return;
   const market = (S.kaydetMarket || "").trim();
   const isim = kayitIsmiOlustur(S.kaydetTarih, market);
@@ -2411,14 +2468,29 @@ function alisverisiKaydet() {
     const { sepette, ...temiz } = u; // "sepete attım" işareti sadece alışveriş sırasında anlamlı
     return (market && !(temiz.marketAdi || "").trim()) ? { ...temiz, marketAdi: market } : temiz;
   });
-  S.arsiv = [{ id: Date.now(), isim, tarih: tarih.toISOString(), urunler, kategori: S.aktifKategori || "Market" }, ...S.arsiv];
+  const onceki = kayitliArsiv();
+  if (onceki) {
+    // Bu liste daha önce "Kaydet" ile kaydedildi: yeni kayıt açmak yerine aynı kaydı güncelle
+    const ayniGun = yerelGunAnahtari(onceki.tarih) === yerelGunAnahtari(tarih);
+    S.arsiv = S.arsiv.map(a => a.id === onceki.id ? { ...a, isim, tarih: ayniGun ? a.tarih : tarih.toISOString(), urunler, kategori: S.aktifKategori || "Market" } : a);
+  } else {
+    S.kayitliArsivId = Date.now();
+    S.arsiv = [{ id: S.kayitliArsivId, isim, tarih: tarih.toISOString(), urunler, kategori: S.aktifKategori || "Market" }, ...S.arsiv];
+  }
   arsivKaydet();
-  S.urunler = [];
-  S.aktifKategori = "Market";
-  urunKaydet();
   S.kaydetPaneliAcik = false;
-  S.kaydetTarih = ""; S.kaydetMarket = "";
-  formuTemizle();
+  if (yeniListe) {
+    S.urunler = [];
+    S.aktifKategori = "Market";
+    S.kayitliArsivId = null;
+    urunKaydet();
+    S.kaydetTarih = ""; S.kaydetMarket = "";
+    formuTemizle();
+    toastGoster(onceki ? `✓ “${isim}” güncellendi, yeni liste hazır` : `✓ “${isim}” kaydedildi, yeni liste hazır`);
+  } else {
+    toastGoster(onceki ? `✓ “${isim}” güncellendi` : `✓ “${isim}” Geçmiş'e kaydedildi`);
+  }
+  listeAyariKaydet();
   render();
 }
 
@@ -3191,26 +3263,22 @@ document.addEventListener("click", (e) => {
   else if (action === "siralaAZ") { S.urunler.sort((a,b)=>a.ad.localeCompare(b.ad,"tr")); urunKaydet(); render(); }
   else if (action === "temizle") {
     onayIste({ baslik: "Listeyi temizle", mesaj: `Listedeki <b>${S.urunler.length} ürünün tamamı</b> silinecek. Emin misiniz?`, evet: "Evet, temizle" })
-      .then(ok => { if (ok) { const g = anlikGoruntu(); const n = S.urunler.length; S.urunler = []; formuTemizle(); urunKaydet(); render(); geriAlGoster(`${n} ürün silindi`, g); } });
+      .then(ok => { if (ok) { const g = anlikGoruntu(); const n = S.urunler.length; S.urunler = []; S.kayitliArsivId = null; listeAyariKaydet(); formuTemizle(); urunKaydet(); render(); geriAlGoster(`${n} ürün silindi`, g); } });
   }
-  else if (action === "birim") {
+  else if (action === "birim" || action === "giris-modu") {
+    // Seçim değişince yazılmış tutar ve miktar silinmez; aynı rakam yeni seçimin fiyat kutusunda kalır.
+    // (Gram ↔ Adet geçişinde giriş şekli de korunur: "Toplam" seçiliyse "Toplam", "Kg/paket fiyatı" seçiliyse o.)
     const adDeger = document.getElementById("ad-input").value;
     const miktarDeger = document.getElementById("miktar-input").value;
-    S.birim = t.dataset.birim;
-    S.girisModu = "toplam";
-    S.kgFiyati = "";
+    const fiyatDeger = (document.getElementById("fiyat-input") || document.getElementById("kg-fiyat-input") || {}).value || "";
+    if (action === "birim") S.birim = t.dataset.birim; else S.girisModu = t.dataset.modu;
+    const kgModu = S.birim === "gram" && S.girisModu === "birimFiyati";
+    S.kgFiyati = kgModu ? fiyatDeger : "";
     render();
     document.getElementById("ad-input").value = adDeger;
     document.getElementById("miktar-input").value = miktarDeger;
-    renderPreview();
-  }
-  else if (action === "giris-modu") {
-    const adDeger = document.getElementById("ad-input").value;
-    const miktarDeger = document.getElementById("miktar-input").value;
-    S.girisModu = t.dataset.modu;
-    render();
-    document.getElementById("ad-input").value = adDeger;
-    document.getElementById("miktar-input").value = miktarDeger;
+    const yeniFiyat = document.getElementById("fiyat-input") || document.getElementById("kg-fiyat-input");
+    if (yeniFiyat) yeniFiyat.value = fiyatDeger;
     renderPreview();
   }
   else if (action === "kactane-eksi") { S.kacTane = Math.max(0, S.kacTane-1); document.getElementById("kac-tane-val").textContent = S.kacTane; renderPreview(); renderKacTaneKutusu(); }
@@ -3251,17 +3319,23 @@ document.addEventListener("click", (e) => {
   else if (action === "kt-sil") { ktSil(t.dataset.id); }
   else if (action === "kaydet-panel-ac") {
     S.kaydetPaneliAcik = true;
-    S.kaydetTarih = yerelGunAnahtari(new Date());
-    S.kaydetMarket = listeninMarketi();
+    const k = kayitliArsiv();
+    S.kaydetTarih = k ? yerelGunAnahtari(k.tarih) : yerelGunAnahtari(new Date());
+    S.kaydetMarket = k ? arsivMarketi(k) : listeninMarketi();
     renderSaveCard();
     setTimeout(() => document.getElementById("save-card-wrap")?.scrollIntoView({ behavior: "smooth", block: "center" }), 30);
   }
   else if (action === "aktif-kategori") {
     S.aktifKategori = t.dataset.kategori;
-    renderSaveCard();
+    listeAyariKaydet();
+    // Formdaki yazılar kaybolmasın diye sadece kategori düğmeleri yeniden çizilir
+    ["form", "kaydet"].forEach(y => { const el = document.getElementById("kat-liste-" + y); if (el) el.innerHTML = kategoriSecHTML(y); });
+    const ki = document.getElementById("aktif-kategori-input"); if (ki && tumKategoriler().includes(S.aktifKategori)) ki.value = "";
+    const alt = document.querySelector(".sayfa-baslik span"); if (alt && S.mod === "liste") alt.textContent = sayfaBasligi().alt.replace(/&amp;/g, "&");
   }
   else if (action === "kaydet-panel-iptal") { S.kaydetPaneliAcik = false; renderSaveCard(); }
-  else if (action === "alisveris-kaydet") { alisverisiKaydet(); }
+  else if (action === "alisveris-kaydet") { alisverisiKaydet(true); }
+  else if (action === "alisveris-kaydet-kal") { alisverisiKaydet(false); }
   else if (action === "arsiv-toggle") { S.acikArsiv = S.acikArsiv===id?null:id; S.arsivIsimDuzenle=null; S.arsivDraft=null; renderGecmis(); }
   else if (action === "arsiv-kategori") { arsivKategoriGuncelle(Number(t.dataset.arsiv), t.dataset.kategori); }
   else if (action === "arsiv-icerik-az") {
@@ -3329,19 +3403,15 @@ document.addEventListener("click", (e) => {
   else if (action === "arsiv-draft-iptal") { S.arsivDraft = null; renderGecmis(); }
   else if (action === "arsiv-draft-baska-eksi") { S.arsivDraft.baskasiAdet = Math.max(0, (S.arsivDraft.baskasiAdet||0)-1); renderGecmis(); }
   else if (action === "arsiv-draft-baska-arti") { S.arsivDraft.baskasiAdet = Math.min(kacTaneOku(S.arsivDraft.kacTane), (S.arsivDraft.baskasiAdet||0)+1); renderGecmis(); }
-  else if (action === "arsiv-draft-birim") {
-    S.arsivDraft.ad = document.getElementById("arsiv-draft-ad")?.value ?? S.arsivDraft.ad;
-    S.arsivDraft.birim = t.dataset.birim;
-    S.arsivDraft.girisModu = "toplam";
-    S.arsivDraft.fiyat = "";
-    S.arsivDraft.kgFiyati = "";
-    renderGecmis();
-  }
-  else if (action === "arsiv-draft-giris-modu") {
-    S.arsivDraft.ad = document.getElementById("arsiv-draft-ad")?.value ?? S.arsivDraft.ad;
-    S.arsivDraft.girisModu = t.dataset.modu;
-    S.arsivDraft.fiyat = "";
-    S.arsivDraft.kgFiyati = "";
+  else if (action === "arsiv-draft-birim" || action === "arsiv-draft-giris-modu") {
+    // Seçim değişince yazılmış tutar silinmez; aynı rakam yeni seçimin fiyat kutusuna taşınır
+    const d = S.arsivDraft;
+    d.ad = document.getElementById("arsiv-draft-ad")?.value ?? d.ad;
+    const eskiKg = d.birim === "gram" && (d.girisModu || "toplam") === "birimFiyati";
+    const tutar = eskiKg ? (d.kgFiyati || "") : (d.fiyat || "");
+    if (action === "arsiv-draft-birim") d.birim = t.dataset.birim; else d.girisModu = t.dataset.modu;
+    const yeniKg = d.birim === "gram" && (d.girisModu || "toplam") === "birimFiyati";
+    if (yeniKg) { d.kgFiyati = tutar; } else { d.fiyat = tutar; d.kgFiyati = ""; }
     renderGecmis();
   }
   else if (action === "arsiv-draft-kaydet") {
@@ -3511,6 +3581,7 @@ document.addEventListener("click", (e) => {
 document.addEventListener("focusout", (e) => {
   if (e.target.id === "arsiv-draft-ad") setTimeout(() => onerileriGoster("", "arsiv-oneri-kutu"), 150);
 });
+document.addEventListener("keydown", (e) => { if (e.target.id === "arsiv-draft-ad") oneriKlavye(e, "arsiv-oneri-kutu"); });
 document.addEventListener("focusin", (e) => {
   // "Doğru adı kendin yaz" kutusuna dokununca yanındaki seçenek seçilsin
   if (e.target.classList && e.target.classList.contains("ad-ozel")) {
@@ -3575,7 +3646,10 @@ document.addEventListener("input", (e) => {
     const on = document.getElementById("kaydet-isim-onizleme");
     if (on) on.textContent = kayitIsmiOlustur(S.kaydetTarih, S.kaydetMarket);
   }
-  if (e.target.id === "aktif-kategori-input") { S.aktifKategori = e.target.value; }
+  if (e.target.id === "aktif-kategori-input") {
+    S.aktifKategori = e.target.value.trim() || "Market"; listeAyariKaydet();
+    ["form", "kaydet"].forEach(y => { const el = document.getElementById("kat-liste-" + y); if (el) el.innerHTML = kategoriSecHTML(y); });
+  }
 });
 
 document.addEventListener("keydown", (e) => {
