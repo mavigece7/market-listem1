@@ -1,4 +1,4 @@
-const CACHE_ADI = "market-listem-v34";
+const CACHE_ADI = "market-listem-v35";
 const DOSYALAR = ["./", "./index.html", "./manifest.json", "./icon-192.png", "./icon-512.png"];
 
 self.addEventListener("install", (e) => {
