@@ -372,6 +372,13 @@
   .btn-kaydet{background:var(--sec-yesil); color:var(--sec-yesil-yazi);}
   .kaydet-ipucu{font-size:10.5px; color:var(--muted); margin-top:8px; line-height:1.4;}
   .kayitli-not{font-size:11.5px; line-height:1.45; color:var(--sec-yesil-yazi); background:var(--sec-yesil); border-radius:var(--r-md); padding:9px 11px; margin-bottom:8px;}
+  .baska-kutu{background:var(--soft); border-radius:var(--r-md); padding:7px 8px 7px 12px; margin:8px 0 12px; transition:background .15s;}
+  .baska-kutu.aktif{background:var(--purple-soft);}
+  .baska-satir{display:flex; align-items:center; justify-content:space-between; gap:8px;}
+  .baska-not{font-size:9.5px; color:var(--muted); margin-top:1px;}
+  .baska-kutu.aktif .baska-not{color:var(--purple);}
+  .baska-kutu .stepper .baska-plus{background:var(--purple) !important; color:#fff !important;}
+  .baska-kim{width:100%; margin:6px 0 2px; padding:8px 10px; border-radius:10px; border:1px solid rgba(110,82,240,0.3); background:var(--card); color:var(--purple); font-size:13px;}
   .adet-carpim{display:block; width:fit-content; margin:3px 0 0 auto; padding:1px 7px; border-radius:999px; background:var(--coral-soft); color:var(--coral); font-size:10px; font-weight:700; text-align:right; white-space:nowrap; line-height:1.5;}
   /* ---- Onay penceresi ---- */
   .onay-perde{position:fixed; inset:0; z-index:100; background:rgba(22,36,28,0.45); display:flex; align-items:flex-end; justify-content:center; padding:16px 16px calc(16px + env(safe-area-inset-bottom, 0px)); opacity:0; transition:opacity .15s;}
@@ -583,6 +590,8 @@ let S = {
   arsivSiralamaTuru: "tarih", // "tarih" | "az"
   icerikSiralamaAZ: {},
   arsivIsimDuzenle: null,
+  formBaskasi: 0,   // ürün ekleme penceresinde "başkası için" kaç tanesi
+  formKimIcin: "",  // ... ve kimin için
   arsivDraft: null, // {arsivId, urunId, ad, birim, fiyat, miktar, kacTane, baskasiAdet, kimIcin}
   yedekAcik: false,
   formAcik: false,   // ürün ekleme / düzenleme penceresi açık mı
@@ -1760,6 +1769,8 @@ function formHTML() {
       </div>
     </div>
 
+    <div class="baska-kutu ${Math.min(S.formBaskasi||0,S.kacTane)>0?"aktif":""}" id="baska-kutu">${baskaKutuHTML()}</div>
+
     <div class="preview" id="preview-box"></div>
 
     <button id="submit-btn" data-action="kaydet-urun" disabled>+ Listeye ekle</button>
@@ -2264,15 +2275,17 @@ function kaydetUrun() {
   gecmiseEkle(isim);
   const birimFiyati = birimFiyatiHesapla(fiyat, miktar, S.birim);
   const satirToplami = fiyat * S.kacTane;
+  const baskasiAdet = Math.min(S.formBaskasi || 0, S.kacTane);
+  const kimIcin = baskasiAdet > 0 ? (S.formKimIcin || "").trim() : "";
 
   if (S.editingId) {
     S.urunler = S.urunler.map(u => u.id === S.editingId ? {
       ...u, ad: isim, birim: S.birim, fiyat, miktar, kacTane: S.kacTane, birimFiyati, satirToplami, girisModu: S.girisModu,
-      baskasiAdet: Math.min(u.baskasiAdet || 0, S.kacTane),
+      baskasiAdet, kimIcin,
       marketAdi: marketAdiDeger,
     } : u);
   } else {
-    S.urunler = [{ id: Date.now(), ad: isim, birim: S.birim, fiyat, miktar, kacTane: S.kacTane, birimFiyati, satirToplami, girisModu: S.girisModu, baskasiAdet: 0, kimIcin: "", marketAdi: marketAdiDeger }, ...S.urunler];
+    S.urunler = [{ id: Date.now(), ad: isim, birim: S.birim, fiyat, miktar, kacTane: S.kacTane, birimFiyati, satirToplami, girisModu: S.girisModu, baskasiAdet, kimIcin, marketAdi: marketAdiDeger }, ...S.urunler];
   }
   urunKaydet();
   const duzenlemeydi = !!S.editingId;
@@ -2282,8 +2295,47 @@ function kaydetUrun() {
   toastGoster(duzenlemeydi ? `✓ ${isim} güncellendi` : `✓ ${isim} listeye eklendi`);
 }
 
+// "Başkası için" satırı (ürün ekleme penceresi)
+function gecmisKimIcinler() {
+  const m = new Map();
+  [...S.urunler, ...S.arsiv.flatMap(a => a.urunler)].forEach(u => {
+    const k = (u.kimIcin || "").trim();
+    if (k && !m.has(k.toLocaleLowerCase("tr"))) m.set(k.toLocaleLowerCase("tr"), k);
+  });
+  return [...m.values()];
+}
+function baskaKutuHTML() {
+  const n = Math.min(S.formBaskasi || 0, S.kacTane);
+  const aktif = n > 0;
+  return `
+    <div class="baska-satir">
+      <div>
+        <span class="stepper-label" style="color:${aktif ? "var(--purple)" : ""}">👤 Başkası için</span>
+        <div class="baska-not">${aktif ? `${S.kacTane} taneden ${n} tanesi başkası için` : "Bir kısmını başkası için aldıysan artır"}</div>
+      </div>
+      <div class="stepper">
+        <button class="minus" data-action="form-baska-eksi" aria-label="Başkası için azalt">−</button>
+        <span id="form-baska-val" style="color:${aktif ? "var(--purple)" : ""}">${n}</span>
+        <button class="plus baska-plus" data-action="form-baska-arti" aria-label="Başkası için artır">+</button>
+      </div>
+    </div>
+    ${aktif ? `<input type="text" id="form-kimicin" class="baska-kim" list="kimicin-datalist" placeholder="Kimin için? (isim yaz)" value="${esc(S.formKimIcin || "")}" autocomplete="off" />
+    <datalist id="kimicin-datalist">${gecmisKimIcinler().map(k => `<option value="${esc(k)}"></option>`).join("")}</datalist>` : ""}`;
+}
+function renderBaskaKutusu() {
+  S.formBaskasi = Math.min(S.formBaskasi || 0, S.kacTane);
+  const el = document.getElementById("baska-kutu");
+  if (!el) return;
+  const odakKim = document.activeElement && document.activeElement.id === "form-kimicin";
+  el.innerHTML = baskaKutuHTML();
+  el.classList.toggle("aktif", S.formBaskasi > 0);
+  if (odakKim) document.getElementById("form-kimicin")?.focus();
+}
+
 function formuTemizle() {
   S.editingId = null;
+  S.formBaskasi = 0;
+  S.formKimIcin = "";
   S.birim = "gram";
   S.kacTane = 1;
   S.girisModu = "toplam";
@@ -2297,6 +2349,8 @@ function duzenle(id) {
   S.editingId = id;
   S.birim = u.birim;
   S.kacTane = u.kacTane;
+  S.formBaskasi = Math.min(u.baskasiAdet || 0, u.kacTane);
+  S.formKimIcin = u.kimIcin || "";
   const alanlar = kayittanFiyatAlanlari(u, u.kacTane);
   S.girisModu = alanlar.girisModu;
   S.kgFiyati = alanlar.kgFiyatMetni;
@@ -2466,7 +2520,7 @@ function kategoriSecHTML(yer) {
 }
 
 // Gramla girilen üründe 1 tanesinin (paket/adet) fiyatı: kg fiyatının yanında gösterilir
-const UYGULAMA_SURUMU = "v31";
+const UYGULAMA_SURUMU = "v32";
 function tekAdetFiyati(u) {
   if (!u) return 0;
   const f = Number(u.fiyat);
@@ -3317,8 +3371,16 @@ document.addEventListener("click", (e) => {
     if (yeniFiyat) yeniFiyat.value = fiyatDeger;
     renderPreview();
   }
-  else if (action === "kactane-eksi") { S.kacTane = Math.max(0, S.kacTane-1); document.getElementById("kac-tane-val").textContent = S.kacTane; renderPreview(); renderKacTaneKutusu(); }
-  else if (action === "kactane-arti") { S.kacTane += 1; document.getElementById("kac-tane-val").textContent = S.kacTane; renderPreview(); renderKacTaneKutusu(); }
+  else if (action === "kactane-eksi") { S.kacTane = Math.max(0, S.kacTane-1); document.getElementById("kac-tane-val").textContent = S.kacTane; renderPreview(); renderKacTaneKutusu(); renderBaskaKutusu(); }
+  else if (action === "kactane-arti") { S.kacTane += 1; document.getElementById("kac-tane-val").textContent = S.kacTane; renderPreview(); renderKacTaneKutusu(); renderBaskaKutusu(); }
+  else if (action === "form-baska-eksi") { S.formBaskasi = Math.max(0, (S.formBaskasi || 0) - 1); renderBaskaKutusu(); }
+  else if (action === "form-baska-arti") {
+    if (S.kacTane === 0) { toastGoster("Önce kaç tane aldığını gir"); return; }
+    const once = S.formBaskasi || 0;
+    S.formBaskasi = Math.min(S.kacTane, once + 1);
+    renderBaskaKutusu();
+    if (once === 0 && S.formBaskasi > 0) setTimeout(() => document.getElementById("form-kimicin")?.focus(), 0);
+  }
   else if (action === "kaydet-urun") { kaydetUrun(); }
   else if (action === "duzenle-iptal") { formKapat(); }
   else if (action === "duzenle-satir") { duzenle(id); }
@@ -3657,6 +3719,7 @@ document.addEventListener("input", (e) => {
   if (e.target.id === "kt-ad") S.ktAd = e.target.value;
   if (S.arsivDraft && e.target.id === "arsiv-draft-ad") { S.arsivDraft.ad = e.target.value; onerileriGoster(e.target.value, "arsiv-oneri-kutu"); }
   if (S.arsivDraft && e.target.id === "arsiv-draft-kimicin") S.arsivDraft.kimIcin = e.target.value;
+  if (e.target.id === "form-kimicin") S.formKimIcin = e.target.value;
   if (S.arsivDraft && ["arsiv-draft-fiyat","arsiv-draft-kgfiyat","arsiv-draft-miktar","arsiv-draft-kactane"].includes(e.target.id)) {
     if (e.target.id === "arsiv-draft-fiyat") S.arsivDraft.fiyat = e.target.value;
     if (e.target.id === "arsiv-draft-kgfiyat") S.arsivDraft.kgFiyati = e.target.value;

@@ -771,7 +771,7 @@ class HataSiniri extends React.Component {
   }
 }
 
-const UYGULAMA_SURUMU = "v31";
+const UYGULAMA_SURUMU = "v32";
 // Bir tanesinin (paket/adet) fiyatı
 function tekAdetFiyati(u) {
   if (!u) return 0;
@@ -820,6 +820,9 @@ function MarketListemUygulama() {
   const [girisModu, setGirisModu] = useState("toplam"); // "toplam" | "birimFiyati" (gram: kg fiyatı, adet: adet fiyatı)
   const [kgFiyati, setKgFiyati] = useState("");
   const [kacTane, setKacTane] = useState(1);
+  // Ürün ekleme penceresinde "başkası için" kaç tanesi ve kimin için
+  const [formBaskasi, setFormBaskasi] = useState(0);
+  const [formKimIcin, setFormKimIcin] = useState("");
   const [urunler, setUrunler] = useState([]);
   const [editingId, setEditingId] = useState(null);
   const [yuklendi, setYuklendi] = useState(false);
@@ -1492,6 +1495,14 @@ function MarketListemUygulama() {
     return Array.from(set).sort((a, b) => a.localeCompare(b, "tr"));
   }, [urunler, gecmisAlisverisler]);
 
+  const gecmisKimIcinler = useMemo(() => {
+    const m = new Map();
+    [...urunler, ...gecmisAlisverisler.flatMap((a) => a.urunler || [])].forEach((u) => {
+      const k = (u.kimIcin || "").trim();
+      if (k && !m.has(k.toLocaleLowerCase("tr"))) m.set(k.toLocaleLowerCase("tr"), k);
+    });
+    return [...m.values()];
+  }, [urunler, gecmisAlisverisler]);
   const tumKategoriler = useMemo(() => {
     const set = new Set(["Market", "Restoran", "Akaryakıt"]);
     gecmisAlisverisler.forEach((a) => { if (a.kategori) set.add(a.kategori); });
@@ -2177,6 +2188,8 @@ function MarketListemUygulama() {
     setFiyat("");
     setMiktar("");
     setKacTane(1);
+    setFormBaskasi(0);
+    setFormKimIcin("");
     setBirim("gram");
     setEditingId(null);
     setGirisModu("toplam");
@@ -2256,6 +2269,8 @@ function MarketListemUygulama() {
     if (!gecerli) return;
     const isim = ad.trim() || "Ürün";
     gecmiseEkle(isim);
+    const baskaSayi = Math.min(formBaskasi || 0, kacTane);
+    const baskaKim = baskaSayi > 0 ? formKimIcin.trim() : "";
     if (editingId) {
       setUrunler((prev) =>
         prev.map((u) =>
@@ -2270,7 +2285,8 @@ function MarketListemUygulama() {
                 birimFiyati,
                 satirToplami,
                 girisModu,
-                baskasiAdet: Math.min(u.baskasiAdet || 0, kacTane),
+                baskasiAdet: baskaSayi,
+                kimIcin: baskaKim,
                 marketAdi: marketAdi.trim(),
               }
             : u
@@ -2278,7 +2294,7 @@ function MarketListemUygulama() {
       );
     } else {
       setUrunler((prev) => [
-        { id: Date.now(), ad: isim, birim, fiyat: fiyatNum, miktar: miktarNum, kacTane, birimFiyati, satirToplami, girisModu, baskasiAdet: 0, kimIcin: "", marketAdi: marketAdi.trim() },
+        { id: Date.now(), ad: isim, birim, fiyat: fiyatNum, miktar: miktarNum, kacTane, birimFiyati, satirToplami, girisModu, baskasiAdet: baskaSayi, kimIcin: baskaKim, marketAdi: marketAdi.trim() },
         ...prev,
       ]);
     }
@@ -2308,6 +2324,8 @@ function MarketListemUygulama() {
     setKgFiyati(alanlar.kgFiyatMetni);
     setMiktar(sayiMetni(u.miktar));
     setKacTane(u.kacTane);
+    setFormBaskasi(Math.min(u.baskasiAdet || 0, u.kacTane));
+    setFormKimIcin(u.kimIcin || "");
     setFormAcik(true);
   };
 
@@ -4183,6 +4201,57 @@ function MarketListemUygulama() {
               </button>
             </div>
           </div>
+
+          {/* Başkası için */}
+          {(() => {
+            const n = Math.min(formBaskasi, kacTane);
+            const aktif = n > 0;
+            return (
+              <div className="rounded-xl pl-3 pr-2 py-1.5 mb-3" style={{ background: aktif ? `${PURPLE}14` : SOFT }}>
+                <div className="flex items-center justify-between">
+                  <div>
+                    <span className="text-[12px]" style={{ color: aktif ? PURPLE : INK, fontWeight: 650 }}>👤 Başkası için</span>
+                    <div className="text-[9.5px]" style={{ color: aktif ? PURPLE : MUTED }}>
+                      {aktif ? `${kacTane} taneden ${n} tanesi başkası için` : "Bir kısmını başkası için aldıysan artır"}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button onClick={() => setFormBaskasi((x) => Math.max(0, Math.min(x, kacTane) - 1))} aria-label="Başkası için azalt" className="w-8 h-8 rounded-[10px] flex items-center justify-center" style={{ background: CARD, color: INK, boxShadow: "0 1px 2px rgba(22,36,28,0.08)" }}>
+                      <Minus size={15} />
+                    </button>
+                    <span className="text-[15px] text-center" style={{ minWidth: 22, fontWeight: 800, color: aktif ? PURPLE : INK }}>{n}</span>
+                    <button
+                      onClick={() => {
+                        if (kacTane === 0) { toastGoster("Önce kaç tane aldığını gir"); return; }
+                        setFormBaskasi((x) => Math.min(kacTane, Math.min(x, kacTane) + 1));
+                      }}
+                      aria-label="Başkası için artır"
+                      className="w-8 h-8 rounded-[10px] flex items-center justify-center"
+                      style={{ background: PURPLE, color: "#fff" }}
+                    >
+                      <Plus size={15} />
+                    </button>
+                  </div>
+                </div>
+                {aktif && (
+                  <>
+                    <input
+                      value={formKimIcin}
+                      onChange={(e) => setFormKimIcin(e.target.value)}
+                      list="ml-kimicin-liste"
+                      autoComplete="off"
+                      placeholder="Kimin için? (isim yaz)"
+                      className="w-full mt-1.5 mb-0.5 px-2.5 py-2 rounded-[10px] text-[13px] outline-none"
+                      style={{ background: CARD, color: PURPLE, border: `1px solid ${PURPLE}4D` }}
+                    />
+                    <datalist id="ml-kimicin-liste">
+                      {gecmisKimIcinler.map((k) => <option key={k} value={k} />)}
+                    </datalist>
+                  </>
+                )}
+              </div>
+            );
+          })()}
 
           {/* Live preview */}
           <div className="rounded-xl px-3 py-2.5 mb-3" style={{ background: `${GREEN}0F` }}>
