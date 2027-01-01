@@ -360,6 +360,71 @@ function birlestirmeMesaji(say) {
   return p.length ? `✓ Birleştirildi: ${p.join(", ")}.` : "✓ Birleştirildi: bu cihazda olmayan yeni bir kayıt bulunmadı.";
 }
 
+/* ---- Adlar › elle ad eklerken mevcut adlardan öneri ---- */
+function adEkleOnerileri(liste, q) {
+  q = String(q || "").trim();
+  if (!q) return [];
+  return liste.filter((v) => aramaEslesir(v.ad, q)).sort((a, b) => aramaPuani(a.ad, q) - aramaPuani(b.ad, q) || (b.adet || 0) - (a.adet || 0) || a.ad.localeCompare(b.ad, "tr")).slice(0, 8);
+}
+function adEkleOneriGuncelle(inp, liste, market, vurgu) {
+  const kutu = inp && inp.closest(".ad-ekle");
+  const el = kutu && kutu.querySelector(".ad-ekle-oneri");
+  if (!el) return;
+  const q = inp.value.trim();
+  const oneriler = adEkleOnerileri(liste, q);
+  const v = Math.max(-1, Math.min(vurgu === undefined ? -1 : vurgu, oneriler.length - 1));
+  el.dataset.vurgu = String(v);
+  el.dataset.adlar = JSON.stringify(oneriler.map((o) => o.ad));
+  if (!oneriler.length) { el.innerHTML = ""; el.classList.remove("acik"); inp.setAttribute("aria-expanded", "false"); return; }
+  const k = q.toLocaleLowerCase("tr");
+  const ayni = oneriler.find((o) => o.key === k);
+  el.innerHTML = `
+    <div class="ad-ekle-oneri-baslik">${ayni ? `✓ “${htmlKacis(ayni.ad)}” zaten var` : `Benzer mevcut ${market ? "market" : "ürün"} adları`}</div>
+    ${oneriler.map((o, i) => `<button type="button" role="option" class="${i === v ? "vurgu" : ""}" aria-selected="${i === v}" data-action="ad-ekle-oneri" data-ad="${htmlKacis(o.ad)}">
+      <span>${htmlKacis(o.ad)}</span><small>${o.adet ? `${o.adet} ${market ? "alışveriş" : "kayıt"}` : o.listede ? "listede" : "elle eklendi"}</small>
+    </button>`).join("")}
+    <div class="ad-ekle-oneri-not">Birine dokunursan kutuya yazılır, istersen değiştirip ekleyebilirsin.</div>`;
+  el.classList.add("acik");
+  inp.setAttribute("aria-expanded", "true");
+  const sec = el.querySelector("button.vurgu");
+  if (sec && sec.scrollIntoView) sec.scrollIntoView({ block: "nearest" });
+}
+function adEkleOneriKapat(kok) {
+  (kok || document).querySelectorAll(".ad-ekle-oneri").forEach((el) => { el.innerHTML = ""; el.classList.remove("acik"); el.dataset.vurgu = "-1"; el.dataset.adlar = "[]"; });
+}
+function adEkleOneriSec(inp, ad) {
+  if (!inp) return;
+  inp.value = ad;
+  adEkleOneriKapat(inp.closest(".ad-ekle"));
+  inp.focus();
+  try { inp.setSelectionRange(ad.length, ad.length); } catch (e) { /* yok */ }
+}
+// Klavye: ↓/↑ öneride gezinir, Enter işaretliyi seçer (yoksa ekler), Tab seçer, Esc kapatır. İşlendiyse true döner.
+function adEkleTus(e, liste, market) {
+  const inp = e.target;
+  const el = inp.closest(".ad-ekle") && inp.closest(".ad-ekle").querySelector(".ad-ekle-oneri");
+  let adlar = []; try { adlar = JSON.parse((el && el.dataset.adlar) || "[]"); } catch (x) { adlar = []; }
+  const v = Number((el && el.dataset.vurgu) || -1);
+  const acik = adlar.length > 0;
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    if (!acik) { adEkleOneriGuncelle(inp, liste, market, e.key === "ArrowDown" ? 0 : -1); e.preventDefault(); return true; }
+    e.preventDefault();
+    adEkleOneriGuncelle(inp, liste, market, e.key === "ArrowDown" ? (v + 1) % adlar.length : (v <= 0 ? adlar.length - 1 : v - 1));
+    return true;
+  }
+  if (e.key === "Escape" && acik) { e.preventDefault(); adEkleOneriKapat(inp.closest(".ad-ekle")); return true; }
+  if (e.key === "Tab" && !e.shiftKey && acik) { e.preventDefault(); adEkleOneriSec(inp, adlar[v >= 0 ? v : 0]); return true; }
+  if (e.key === "Enter" && acik && v >= 0) { e.preventDefault(); adEkleOneriSec(inp, adlar[v]); return true; }
+  if (e.key === "Enter") {
+    e.preventDefault();
+    adEkleOneriKapat(inp.closest(".ad-ekle"));
+    const b = inp.closest(".ad-ekle") && inp.closest(".ad-ekle").querySelector('[data-action="ad-ekle"]');
+    if (b) b.click();
+    return true;
+  }
+  return false;
+}
+
 /* ================= FAVORİLER (HTML metni üreten ortak parçalar) ================= */
 // Favori: { ad, hedef, eklenme } — hedef (isteğe bağlı) kg/adet başına hedef fiyat
 const FAV_YILDIZ = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg>';
@@ -916,7 +981,10 @@ function adlarEkraniHTML({ liste, gruplar, arama, secili, duzenlenen, tur = "uru
       ? `Aynı mağaza farklı yazıldıysa (ör. "Bim" / "BİM", "File" / "File Ayyıldız") market karşılaştırması ve harcama özeti bölünür. Birleştirdiğin adlar tüm alışverişlerde, alışveriş adlarındaki market kısmı dahil, tek ada dönüşür. Sonu rakamla biten adlar (ör. "Gimat Gross2") farklı şubeler olabilir; emin değilsen "Bunlar farklı" de.`
       : `Aynı ürün farklı yazıldıysa (ör. "Kayın Su 2x5L" / "kayın su 2x5lt") fiyat geçmişi bölünür. Burada birleştirdiğin adlar tüm geçmişte, listede ve önerilerde tek ada dönüşür.`}</p>
     <div class="ad-ekle">
-      <input type="text" class="ad-ekle-input" placeholder="${market ? "Yeni market / mağaza adı ekle" : "Yeni ürün adı ekle"}" autocomplete="off" enterkeyhint="done" />
+      <div class="ad-ekle-kutu">
+        <input type="text" class="ad-ekle-input" placeholder="${market ? "Yeni market / mağaza adı ekle" : "Yeni ürün adı ekle"}" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="done" role="combobox" aria-autocomplete="list" aria-expanded="false" />
+        <div class="ad-ekle-oneri" role="listbox" aria-label="Mevcut adlardan öneriler"></div>
+      </div>
       <button class="ad-ana" data-action="ad-ekle">+ Ekle</button>
     </div>
     <p class="ad-baslik">Benzer görünenler ${gruplar.length ? `<span>${gruplar.length} grup</span>` : ""}</p>
@@ -1206,7 +1274,7 @@ class HataSiniri extends React.Component {
   }
 }
 
-const UYGULAMA_SURUMU = "v35";
+const UYGULAMA_SURUMU = "v36";
 // Bir tanesinin (paket/adet) fiyatı
 function tekAdetFiyati(u) {
   if (!u) return 0;
@@ -2447,6 +2515,7 @@ function MarketListemUygulama() {
     okuyucu.readAsText(dosya);
   };
 
+  const adEkleListesi = () => (adTur === "market" ? marketIstatistik(gecmisAlisverisler, urunler, marketAdlari) : urunAdiIstatistik(gecmisAlisverisler, urunler, urunGecmisi));
   const adlarTikla = (e) => {
     const t = e.target.closest && e.target.closest("[data-action]");
     if (!t) return;
@@ -2466,6 +2535,7 @@ function MarketListemUygulama() {
       setAdSecili((x) => (x.includes(k) ? x.filter((y) => y !== k) : [...x, k]));
     } else if (eylem === "ad-secim-temizle") setAdSecili([]);
     else if (eylem === "ad-tur") { setAdTur(t.dataset.tur); setAdSecili([]); setAdDuzenle(null); setAdArama(""); }
+    else if (eylem === "ad-ekle-oneri") { const k = t.closest(".ad-ekle"); adEkleOneriSec(k && k.querySelector(".ad-ekle-input"), t.dataset.ad); }
     else if (eylem === "ad-ekle") {
       const kutu = t.closest(".ad-ekle"), inp = kutu && kutu.querySelector(".ad-ekle-input");
       const ad = (inp ? inp.value : "").trim().replace(/\s+/g, " ");
@@ -3496,7 +3566,17 @@ function MarketListemUygulama() {
         .ad-bos{ text-align:center; padding:18px 14px; font-size:12.5px; color:var(--ml-muted); background:var(--ml-card); border-radius:16px; box-shadow:var(--ml-golge); margin-bottom:10px; }
         .ad-bos small{ font-size:11px; }
         .ad-ipucu{ font-size:11.5px; color:var(--ml-muted); margin:0 2px 8px; }
-        .ad-ekle{ display:flex; gap:6px; margin:0 0 16px; }
+        .ad-ekle{ display:flex; gap:6px; margin:0 0 16px; align-items:flex-start; }
+        .ad-ekle-kutu{position:relative; flex:1; min-width:0; display:flex;}
+        .ad-ekle-kutu .ad-ekle-input{width:100%;}
+        .ad-ekle-oneri{display:none; position:absolute; left:0; right:0; top:calc(100% + 4px); z-index:30; background:var(--ml-card); border:1px solid var(--ml-line); border-radius:12px; box-shadow:0 12px 28px -12px rgba(22,36,28,.35); overflow:hidden auto; max-height:300px;}
+        .ad-ekle-oneri.acik{display:block;}
+        .ad-ekle-oneri-baslik{font-size:10px; font-weight:750; color:var(--ml-muted); padding:8px 12px 4px; letter-spacing:.02em;}
+        .ad-ekle-oneri button{width:100%; display:flex; align-items:center; justify-content:space-between; gap:8px; padding:9px 12px; border:none; background:none; text-align:left; cursor:pointer; color:var(--ml-ink); border-top:1px solid var(--ml-line);}
+        .ad-ekle-oneri button span{font-size:13px; font-weight:600; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+        .ad-ekle-oneri button small{font-size:10px; color:var(--ml-muted); white-space:nowrap; flex-shrink:0;}
+        .ad-ekle-oneri button.vurgu,.ad-ekle-oneri button:hover{background:var(--ml-sec-yesil);}
+        .ad-ekle-oneri-not{font-size:9.5px; color:var(--ml-muted); padding:6px 12px 8px; border-top:1px solid var(--ml-line);}
         .ad-ekle-input{ flex:1; min-width:0; padding:9px 11px; border-radius:10px; border:1px solid var(--ml-line); background:var(--ml-card); color:var(--ml-ink); font-size:13px; outline:none; }
         .ad-ekle .ad-ana{ flex-shrink:0; padding:0 14px; border-radius:10px; font-size:12px; font-weight:750; }
   .cubuk.artis i{ background:rgba(240,96,63,0.18); }
@@ -4116,6 +4196,8 @@ function MarketListemUygulama() {
                 </div>
                 <div
                   onClick={adlarTikla}
+                  onInput={(e) => { if (e.target.classList && e.target.classList.contains("ad-ekle-input")) adEkleOneriGuncelle(e.target, adEkleListesi(), adTur === "market"); }}
+                  onBlur={(e) => { if (e.target.classList && e.target.classList.contains("ad-ekle-input")) { const kok = e.currentTarget; setTimeout(() => { const a = document.activeElement; if (!a || !a.closest || !a.closest(".ad-ekle")) adEkleOneriKapat(kok); }, 180); } }}
                   onFocus={(e) => {
                     // "Doğru adı kendin yaz" kutusuna dokununca yanındaki seçenek seçilsin
                     if (e.target.classList && e.target.classList.contains("ad-ozel")) {
@@ -4124,11 +4206,8 @@ function MarketListemUygulama() {
                     }
                   }}
                   onKeyDown={(e) => {
-                    if (e.key === "Enter" && e.target.classList && e.target.classList.contains("ad-ekle-input")) {
-                      e.preventDefault();
-                      const b = e.target.closest(".ad-ekle") && e.target.closest(".ad-ekle").querySelector('[data-action="ad-ekle"]');
-                      if (b) b.click();
-                      return;
+                    if (e.target.classList && e.target.classList.contains("ad-ekle-input")) {
+                      if (adEkleTus(e, adEkleListesi(), adTur === "market")) return;
                     }
                     if (e.key === "Enter" && e.target.classList && e.target.classList.contains("ad-yeni")) {
                       e.preventDefault();
