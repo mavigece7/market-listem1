@@ -372,6 +372,76 @@
   .btn-kaydet{background:var(--sec-yesil); color:var(--sec-yesil-yazi);}
   .kaydet-ipucu{font-size:10.5px; color:var(--muted); margin-top:8px; line-height:1.4;}
   .kayitli-not{font-size:11.5px; line-height:1.45; color:var(--sec-yesil-yazi); background:var(--sec-yesil); border-radius:var(--r-md); padding:9px 11px; margin-bottom:8px;}
+  /* ---- Favoriler ---- */
+  .ust-ikon{width:34px; height:34px; border:none; background:none; color:var(--muted); border-radius:10px; display:flex; align-items:center; justify-content:center; cursor:pointer; padding:0;}
+  .ust-ikon svg{width:20px; height:20px;}
+  .ust-ikon.aktif{background:var(--green-soft); color:var(--green);}
+  .fav-yildiz{display:inline-flex; align-items:center; justify-content:center; vertical-align:-3px; width:22px; height:22px; margin-left:2px; color:var(--muted); opacity:.55; cursor:pointer; border-radius:6px; flex-shrink:0;}
+  .fav-yildiz svg{width:15px; height:15px;}
+  .fav-yildiz.dolu{color:#E8A317; opacity:1;}
+  .form-fav{position:absolute; right:6px; top:50%; transform:translateY(-50%); width:32px; height:32px; border:none; background:none; color:var(--muted); cursor:pointer; display:flex; align-items:center; justify-content:center; border-radius:8px; padding:0;}
+  .form-fav svg{width:20px; height:20px;}
+  .form-fav.dolu{color:#E8A317;}
+  .form-fav.bos{opacity:.35;}
+  .fav-sayfa{margin:0 16px 16px;}
+  .fav-arama-sonuc{background:var(--card); border-radius:var(--r-md); box-shadow:0 4px 14px -6px rgba(22,36,28,.12); margin-bottom:12px; overflow:hidden;}
+  .fav-arama-sonuc:empty{display:none;}
+  .fav-arama-satir{width:100%; display:flex; align-items:center; gap:8px; padding:9px 12px; border:none; background:none; border-bottom:1px solid var(--line); cursor:pointer; text-align:left; color:var(--ink);}
+  .fav-arama-satir:last-child{border-bottom:none;}
+  .fav-arama-satir .ad{flex:1; min-width:0; font-size:13px; font-weight:600;}
+  .fav-arama-satir .f{font-size:11px; color:var(--muted); font-family:var(--num-font); white-space:nowrap;}
+  .fav-arama-satir .fav-yildiz{opacity:1; margin:0;}
+  .fav-bos-sonuc{padding:12px; font-size:12px; color:var(--muted); text-align:center;}
+  .fav-uyari{background:var(--green-soft); color:var(--green); border-radius:var(--r-md); padding:10px 12px; font-size:12px; line-height:1.45; margin-bottom:10px;}
+  .fav-araclar{display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px; flex-wrap:wrap;}
+  .fav-sirala{display:flex; gap:4px; overflow-x:auto; scrollbar-width:none;}
+  .fav-sirala::-webkit-scrollbar{display:none;}
+  .fav-sirala button,.fav-grupla{flex-shrink:0; padding:6px 10px; border-radius:999px; border:1px solid var(--line); background:var(--card); color:var(--ink); font-size:11px; font-weight:650; cursor:pointer; white-space:nowrap;}
+  .fav-sirala button.active,.fav-grupla.active{background:var(--sec-yesil); color:var(--sec-yesil-yazi); border-color:rgba(31,122,92,.35);}
+  .fav-grup-baslik{font-size:10.5px; font-weight:800; letter-spacing:.04em; text-transform:uppercase; color:var(--muted); margin:14px 2px 6px;}
+  .fav-grup-baslik span{font-weight:600; margin-left:4px;}
+  .fav-kart{background:var(--card); border-radius:var(--r-lg, 16px); box-shadow:0 4px 14px -8px rgba(22,36,28,.16); margin-bottom:8px; overflow:hidden; border:1px solid transparent;}
+  .fav-kart.hedefte{border-color:rgba(31,122,92,.45); background:linear-gradient(0deg, var(--green-soft), var(--green-soft)), var(--card);}
+  .fav-ust{display:flex; justify-content:space-between; gap:10px; padding:12px 14px 6px; cursor:pointer;}
+  .fav-sol{min-width:0; flex:1;}
+  .fav-ad{font-size:13.5px; font-weight:750; color:var(--ink); line-height:1.3;}
+  .fav-alt{font-size:10.5px; color:var(--muted); margin-top:2px;}
+  .fav-sag{display:flex; flex-direction:column; align-items:flex-end; flex-shrink:0;}
+  .fav-fiyat{font-size:16px; font-weight:800; color:var(--ink); font-family:var(--num-font); white-space:nowrap;}
+  .fav-fiyat small{font-size:10px; font-weight:600; color:var(--muted); margin-left:1px;}
+  .fav-sag-alt{display:flex; align-items:center; gap:6px; margin-top:3px;}
+  .fav-spark{width:64px; height:22px;}
+  .fav-degisim{font-size:10.5px; font-weight:750; padding:1px 6px; border-radius:999px; white-space:nowrap;}
+  .fav-degisim.artti{background:var(--coral-soft); color:var(--coral);}
+  .fav-degisim.azaldi{background:var(--green-soft); color:var(--green);}
+  .fav-degisim.sabit{color:var(--muted);}
+  .fav-rozetler{display:flex; align-items:center; gap:6px; padding:2px 14px 10px; flex-wrap:wrap;}
+  .fav-bosluk{flex:1;}
+  .fav-rozet{font-size:10px; font-weight:700; padding:2px 8px; border-radius:999px; background:var(--soft); color:var(--muted);}
+  .fav-rozet.hedef{background:var(--green); color:#fff;}
+  .fav-rozet.listede{background:var(--sec-yesil); color:var(--sec-yesil-yazi);}
+  .fav-liste-btn{border:none; background:var(--green); color:#fff; font-size:11px; font-weight:750; padding:6px 12px; border-radius:999px; cursor:pointer;}
+  .fav-liste-btn:disabled{background:var(--soft); color:var(--muted); cursor:default;}
+  .fav-detay{border-top:1px solid var(--line); padding:10px 14px 12px;}
+  .fav-istat{display:grid; grid-template-columns:repeat(3,1fr); gap:6px; margin:8px 0 10px;}
+  .fav-istat div{background:var(--soft); border-radius:10px; padding:6px 8px; text-align:center;}
+  .fav-istat span{display:block; font-size:9.5px; color:var(--muted);}
+  .fav-istat b{font-size:12.5px; color:var(--ink); font-family:var(--num-font);}
+  .fav-hedef{display:flex; align-items:center; gap:6px; flex-wrap:wrap; background:var(--soft); border-radius:10px; padding:8px 10px; margin-bottom:10px;}
+  .fav-hedef label{font-size:11px; font-weight:700; color:var(--ink); width:100%;}
+  .fav-hedef input{flex:1; min-width:90px; padding:7px 9px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--ink); font-size:13px;}
+  .fav-hedef button{border:none; background:var(--green); color:#fff; font-size:11px; font-weight:700; padding:8px 12px; border-radius:8px; cursor:pointer;}
+  .fav-hedef button.sil{background:var(--card); color:var(--coral); border:1px solid var(--line);}
+  .fav-gecmis-baslik{font-size:9px; color:var(--muted); font-weight:700; margin-bottom:6px;}
+  .fav-gecmis{border-radius:10px; overflow:hidden; background:var(--bg);}
+  .fav-gecmis button{width:100%; display:flex; align-items:center; justify-content:space-between; gap:8px; padding:7px 10px; background:none; border:none; border-bottom:1px solid var(--line); cursor:pointer; text-align:left;}
+  .fav-gecmis button:last-child{border-bottom:none;}
+  .fav-gecmis .t{font-size:10.5px; color:var(--ink); font-weight:600;}
+  .fav-gecmis .m{font-size:9.5px; color:var(--muted);}
+  .fav-gecmis .f{display:flex; align-items:center; gap:6px; font-size:11px; color:var(--ink); font-family:var(--num-font); white-space:nowrap;}
+  .fav-gecmis .f .artti{color:var(--coral); font-size:9.5px; font-weight:700;}
+  .fav-gecmis .f .azaldi{color:var(--green); font-size:9.5px; font-weight:700;}
+  .fav-cikar{margin-top:10px; border:none; background:none; color:var(--coral); font-size:11.5px; font-weight:700; cursor:pointer; padding:4px 0;}
   .baska-kutu{background:var(--soft); border-radius:var(--r-md); padding:7px 8px 7px 12px; margin:8px 0 12px; transition:background .15s;}
   .baska-kutu.aktif{background:var(--purple-soft);}
   .baska-satir{display:flex; align-items:center; justify-content:space-between; gap:8px;}
@@ -590,6 +660,8 @@ let S = {
   arsivSiralamaTuru: "tarih", // "tarih" | "az"
   icerikSiralamaAZ: {},
   arsivIsimDuzenle: null,
+  favoriler: (() => { try { const v = JSON.parse(localStorage.getItem("ml_favoriler") || "[]"); return Array.isArray(v) ? v.filter(f => f && f.ad) : []; } catch (e) { return []; } })(),
+  favArama: "", favSirala: "ad", favGrupla: false, favAcik: null,
   formBaskasi: 0,   // ürün ekleme penceresinde "başkası için" kaç tanesi
   formKimIcin: "",  // ... ve kimin için
   arsivDraft: null, // {arsivId, urunId, ad, birim, fiyat, miktar, kacTane, baskasiAdet, kimIcin}
@@ -840,6 +912,226 @@ function fiyatGrafigiSVG(kayitlarHam) {
         <text x="${W - sag}" y="${H - 6}" font-size="9.5" fill="var(--muted)" text-anchor="end">${tarihKisa(veri[veri.length-1].tarih)}</text>
       </svg>
     </div>`;
+}
+
+/* ============ FAVORİLER ============ */
+// Favori: { ad, hedef } — ad ürünün görünen adı, hedef (isteğe bağlı) kg/adet başına hedef fiyat.
+function favAnahtar(ad) { return String(ad || "").trim().toLocaleLowerCase("tr"); }
+function favoriOnar(liste) {
+  const gor = new Set(), out = [];
+  (liste || []).forEach(f => {
+    const ad = String((f && f.ad) || "").trim(); const k = favAnahtar(ad);
+    if (!ad || gor.has(k)) return; gor.add(k);
+    const h = Number(f.hedef);
+    out.push({ ad, hedef: h > 0 ? h : null, eklenme: f.eklenme || new Date().toISOString() });
+  });
+  return out;
+}
+function favoriKaydet() { try { localStorage.setItem("ml_favoriler", JSON.stringify(S.favoriler)); } catch (e) {} }
+function favMi(ad) { const k = favAnahtar(ad); return !!k && S.favoriler.some(f => favAnahtar(f.ad) === k); }
+function favToggle(ad) {
+  ad = String(ad || "").trim();
+  if (!ad || ad === "Ürün") { toastGoster("Önce ürün adını yaz"); return false; }
+  const k = favAnahtar(ad);
+  if (favMi(ad)) { S.favoriler = S.favoriler.filter(f => favAnahtar(f.ad) !== k); favoriKaydet(); toastGoster(`☆ ${ad} favorilerden çıkarıldı`); return false; }
+  S.favoriler = [...S.favoriler, { ad, hedef: null, eklenme: new Date().toISOString() }]; favoriKaydet();
+  toastGoster(`★ ${ad} favorilere eklendi`);
+  return true;
+}
+function favorileriYenidenAdlandir(keys, yeniAd) {
+  const set = new Set(keys.map(favAnahtar));
+  let hedef = null, vardi = false;
+  S.favoriler.forEach(f => { if (set.has(favAnahtar(f.ad))) { vardi = true; if (!hedef && f.hedef) hedef = f.hedef; } });
+  if (!vardi) return;
+  const kalan = S.favoriler.filter(f => !set.has(favAnahtar(f.ad)) && favAnahtar(f.ad) !== favAnahtar(yeniAd));
+  S.favoriler = [...kalan, { ad: yeniAd, hedef, eklenme: new Date().toISOString() }];
+  favoriKaydet();
+}
+function favYildizHTML(ad, tur) {
+  if (!ad || ad === "Ürün") return "";
+  const dolu = favMi(ad);
+  return `<span role="button" tabindex="0" class="fav-yildiz ${dolu ? "dolu" : ""} ${tur || ""}" data-action="fav-toggle" data-ad="${esc(ad)}" aria-label="${dolu ? "Favorilerden çıkar" : "Favoriye ekle"}" title="${dolu ? "Favorilerden çıkar" : "Favoriye ekle"}">${dolu ? IKON.yildizDolu : IKON.yildiz}</span>`;
+}
+function formFavGuncelle() {
+  const b = document.getElementById("form-fav-btn"), inp = document.getElementById("ad-input");
+  if (!b || !inp) return;
+  const ad = inp.value.trim(), dolu = !!ad && favMi(ad);
+  b.classList.toggle("dolu", dolu);
+  b.classList.toggle("bos", !ad);
+  b.innerHTML = dolu ? IKON.yildizDolu : IKON.yildiz;
+  b.setAttribute("aria-label", dolu ? "Favorilerden çıkar" : "Favoriye ekle");
+}
+// Bir favorinin fiyat geçmişi (kayıtlı alışverişlerden, eskiden yeniye)
+function favGecmisi(ad) {
+  const k = favAnahtar(ad), out = [];
+  S.arsiv.forEach(a => a.urunler.forEach(u => {
+    if (favAnahtar(u.ad) !== k || !(u.birimFiyati > 0)) return;
+    out.push({ ad: u.ad, tarih: a.tarih, alisverisIsim: a.isim, kategori: a.kategori || "Market", marketAdi: urunMarketi(u, a), birimFiyati: u.birimFiyati, birim: u.birim, fiyat: u.fiyat, miktar: u.miktar, girisModu: u.girisModu, arsivId: a.id, urunId: u.id });
+  }));
+  return out.sort((x, y) => new Date(x.tarih) - new Date(y.tarih));
+}
+function favOzeti(fav) {
+  const kay = favGecmisi(fav.ad);
+  const son = kay[kay.length - 1] || null;
+  const ayni = son ? kay.filter(x => x.birim === son.birim) : [];
+  const onceki = ayni.length > 1 ? ayni[ayni.length - 2] : null;
+  const yuzde = son && onceki && onceki.birimFiyati > 0 ? ((son.birimFiyati - onceki.birimFiyati) / onceki.birimFiyati) * 100 : null;
+  const fiyatlar = ayni.map(x => x.birimFiyati);
+  const hedefAltinda = !!(son && fav.hedef && son.birimFiyati <= fav.hedef + 1e-9);
+  return { fav, kay, ayni, son, onceki, yuzde, hedefAltinda,
+    enDusuk: fiyatlar.length ? Math.min(...fiyatlar) : null, enYuksek: fiyatlar.length ? Math.max(...fiyatlar) : null,
+    ortalama: fiyatlar.length ? fiyatlar.reduce((a, b) => a + b, 0) / fiyatlar.length : null,
+    kategori: son ? son.kategori : "Diğer", listede: S.urunler.some(u => favAnahtar(u.ad) === favAnahtar(fav.ad)) };
+}
+function favSparkSVG(veri) {
+  if (veri.length < 2) return "";
+  const W = 64, H = 22, f = veri.map(x => x.birimFiyati);
+  let mn = Math.min(...f), mx = Math.max(...f); if (mx - mn < 0.001) { mn -= 1; mx += 1; }
+  const pts = f.map((v, i) => [2 + i * (W - 4) / (f.length - 1), 2 + (1 - (v - mn) / (mx - mn)) * (H - 4)]);
+  const renk = f[f.length - 1] > f[f.length - 2] + 0.005 ? "var(--coral)" : f[f.length - 1] < f[f.length - 2] - 0.005 ? "var(--green)" : "var(--muted)";
+  return `<svg class="fav-spark" viewBox="0 0 ${W} ${H}" aria-hidden="true"><polyline points="${pts.map(p => p.map(n => n.toFixed(1)).join(",")).join(" ")}" fill="none" stroke="${renk}" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${pts[pts.length-1][0].toFixed(1)}" cy="${pts[pts.length-1][1].toFixed(1)}" r="2.2" fill="${renk}"/></svg>`;
+}
+function favKartHTML(o) {
+  const { fav, son, yuzde, hedefAltinda } = o;
+  const k = favAnahtar(fav.ad), acik = S.favAcik === k;
+  const br = son ? (son.birim === "gram" ? "kg" : "adet") : "";
+  const degisim = yuzde === null ? "" : Math.abs(yuzde) < 0.05
+    ? `<span class="fav-degisim sabit">– aynı</span>`
+    : `<span class="fav-degisim ${yuzde > 0 ? "artti" : "azaldi"}">${yuzde > 0 ? "▲ +" : "▼ "}${paraFmt(yuzde)}%</span>`;
+  const paketBilgi = son ? (son.birim === "gram" ? `${miktarFmt(son.miktar)} g · ${paraFmt(son.fiyat)}₺` : (son.miktar > 1 ? `${miktarFmt(son.miktar)} adet/koli · 1 koli ${paraFmt(son.fiyat)}₺` : "")) : "";
+  let html = `
+  <div class="fav-kart ${hedefAltinda ? "hedefte" : ""} ${acik ? "acik" : ""}">
+    <div class="fav-ust" data-action="fav-ac" data-key="${esc(k)}" role="button" tabindex="0" aria-expanded="${acik}">
+      <div class="fav-sol">
+        <div class="fav-ad">${esc(fav.ad)}</div>
+        <div class="fav-alt">${son ? `${tarihKisa(son.tarih)}${son.marketAdi ? ` · ${esc(son.marketAdi)}` : ""} · ${o.kay.length} kayıt` : "Henüz kayıtlı fiyatı yok"}</div>
+        ${paketBilgi ? `<div class="fav-alt">${paketBilgi}</div>` : ""}
+      </div>
+      <div class="fav-sag">
+        ${son ? `<div class="fav-fiyat">${paraFmt(son.birimFiyati)}₺<small>/${br}</small></div>` : ""}
+        <div class="fav-sag-alt">${favSparkSVG(o.ayni)}${degisim}</div>
+      </div>
+    </div>
+    <div class="fav-rozetler">
+      ${hedefAltinda ? `<span class="fav-rozet hedef">🎯 Hedefin altında (${paraFmt(fav.hedef)}₺)</span>` : fav.hedef ? `<span class="fav-rozet">🎯 Hedef ${paraFmt(fav.hedef)}₺/${br || "birim"}</span>` : ""}
+      ${o.listede ? `<span class="fav-rozet listede">✓ Listede</span>` : ""}
+      <span class="fav-bosluk"></span>
+      ${son ? `<button class="fav-liste-btn" data-action="fav-listeye" data-key="${esc(k)}" ${o.listede ? "disabled" : ""}>${o.listede ? "Listede" : "+ Listeye"}</button>` : ""}
+    </div>`;
+  if (acik) {
+    html += `<div class="fav-detay">
+      ${o.ayni.length >= 2 ? fiyatGrafigiSVG(o.ayni) : ""}
+      ${son ? `<div class="fav-istat">
+        <div><span>En düşük</span><b>${paraFmt(o.enDusuk)}₺</b></div>
+        <div><span>Ortalama</span><b>${paraFmt(o.ortalama)}₺</b></div>
+        <div><span>En yüksek</span><b>${paraFmt(o.enYuksek)}₺</b></div>
+      </div>` : ""}
+      <div class="fav-hedef">
+        <label for="fav-hedef-${esc(k)}">🎯 Hedef fiyat${br ? ` (₺/${br})` : ""}</label>
+        <input type="text" inputmode="decimal" id="fav-hedef-${esc(k)}" data-fav-hedef="${esc(k)}" placeholder="örn. ${son ? paraFmt(Math.floor(son.birimFiyati * 0.9)) : "50,00"}" value="${fav.hedef ? sayiMetni(fav.hedef) : ""}" />
+        <button data-action="fav-hedef-kaydet" data-key="${esc(k)}">Kaydet</button>
+        ${fav.hedef ? `<button class="sil" data-action="fav-hedef-sil" data-key="${esc(k)}">Kaldır</button>` : ""}
+      </div>
+      ${o.kay.length ? `<div class="fav-gecmis-baslik">TÜM GEÇMİŞ (${o.kay.length} kayıt) — düzenlemek için birine dokun</div>
+      <div class="fav-gecmis">
+        ${[...o.kay].reverse().map((x, i, arr) => {
+          const onc = arr[i + 1];
+          const d = onc && onc.birim === x.birim && onc.birimFiyati > 0 ? (x.birimFiyati - onc.birimFiyati) / onc.birimFiyati * 100 : null;
+          return `<button data-action="kayittan-duzenle" data-arsiv="${x.arsivId}" data-urun="${x.urunId}">
+            <div><div class="t">${new Date(x.tarih).toLocaleDateString("tr-TR", { day: "2-digit", month: "short", year: "numeric" })}</div><div class="m">${esc(x.marketAdi || x.alisverisIsim || "")}</div></div>
+            <div class="f">${d !== null && Math.abs(d) >= 0.05 ? `<span class="${d > 0 ? "artti" : "azaldi"}">${d > 0 ? "▲" : "▼"}${paraFmt(Math.abs(d))}%</span>` : ""}<b>${paraFmt(x.birimFiyati)}₺/${x.birim === "gram" ? "kg" : "adet"}</b></div>
+          </button>`;
+        }).join("")}
+      </div>` : ""}
+      <button class="fav-cikar" data-action="fav-toggle" data-ad="${esc(fav.ad)}">☆ Favorilerden çıkar</button>
+    </div>`;
+  }
+  return html + `</div>`;
+}
+function favSirali(ozetler) {
+  const tur = S.favSirala;
+  const arr = [...ozetler];
+  const tarih = o => o.son ? new Date(o.son.tarih).getTime() : 0;
+  if (tur === "son") arr.sort((a, b) => tarih(b) - tarih(a));
+  else if (tur === "artan") arr.sort((a, b) => (b.yuzde ?? -1e9) - (a.yuzde ?? -1e9));
+  else if (tur === "hedef") {
+    const puan = o => !o.fav.hedef || !o.son ? 1e9 : (o.son.birimFiyati - o.fav.hedef) / o.fav.hedef;
+    arr.sort((a, b) => puan(a) - puan(b));
+  } else arr.sort((a, b) => a.fav.ad.localeCompare(b.fav.ad, "tr"));
+  return arr;
+}
+function favAramaSonucHTML() {
+  const q = (S.favArama || "").trim();
+  if (!q) return "";
+  const kayitlar = Object.values(tumUrunKayitlari());
+  const sonuc = kayitlar.filter(k => aramaEslesir(k.ad, q)).sort((a, b) => aramaPuani(a.ad, q) - aramaPuani(b.ad, q) || a.ad.localeCompare(b.ad, "tr")).slice(0, 12);
+  const yeniAd = q.length > 1 && !kayitlar.some(k => favAnahtar(k.ad) === favAnahtar(q));
+  if (!sonuc.length && !yeniAd) return `<div class="fav-arama-sonuc"><div class="fav-bos-sonuc">Eşleşen ürün yok</div></div>`;
+  return `<div class="fav-arama-sonuc">
+    ${sonuc.map(k => {
+      const dolu = favMi(k.ad);
+      return `<button class="fav-arama-satir" data-action="fav-toggle" data-ad="${esc(k.ad)}">
+        <span class="${dolu ? "fav-yildiz dolu" : "fav-yildiz"}">${dolu ? IKON.yildizDolu : IKON.yildiz}</span>
+        <span class="ad">${esc(k.ad)}</span>
+        <span class="f">${k.birimFiyati > 0 ? `${paraFmt(k.birimFiyati)}₺/${k.birim === "gram" ? "kg" : "adet"}` : ""}</span>
+      </button>`;
+    }).join("")}
+    ${yeniAd ? `<button class="fav-arama-satir" data-action="fav-toggle" data-ad="${esc(q)}"><span class="fav-yildiz">${IKON.yildiz}</span><span class="ad">“${esc(q)}” adını favoriye ekle</span><span class="f">yeni</span></button>` : ""}
+  </div>`;
+}
+function renderFavAramaSonuc() {
+  const el = document.getElementById("fav-arama-sonuc-wrap");
+  if (el) el.innerHTML = favAramaSonucHTML();
+}
+function renderFavoriler() {
+  const el = document.getElementById("fav-panel");
+  if (!el) return;
+  const odak = document.activeElement && document.activeElement.id === "fav-arama";
+  const secim = odak ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
+  const ozetler = S.favoriler.map(favOzeti);
+  const hedefteler = ozetler.filter(o => o.hedefAltinda);
+  const chip = (tur, ad) => `<button class="${S.favSirala === tur ? "active" : ""}" data-action="fav-sirala" data-tur="${tur}">${ad}</button>`;
+  let html = `
+    <div class="fav-sayfa">
+      <div class="search-wrap" style="margin:0 0 8px;">
+        <span class="search-icon">${IKON.ara}</span>
+        <input type="search" id="fav-arama" placeholder="Ürün ara ve ★ ile favoriye ekle" value="${esc(S.favArama || "")}" autocomplete="off" />
+        ${S.favArama ? `<button class="search-clear" data-action="fav-arama-temizle" aria-label="Aramayı temizle">✕</button>` : ""}
+      </div>
+      <div id="fav-arama-sonuc-wrap">${favAramaSonucHTML()}</div>`;
+  if (!S.favoriler.length) {
+    html += `<div class="empty-state" style="margin:8px 0 16px;"><b>★ Henüz favori ürün yok</b>Yukarıdan ürün arayıp yıldıza dokun. Alışveriş listesinde, Ürün ekle penceresinde ve Geçmiş › Fiyatlar'da ürün adlarının yanındaki ☆ ile de ekleyebilirsin.</div></div>`;
+    el.innerHTML = html;
+  } else {
+    if (hedefteler.length) html += `<div class="fav-uyari">🎯 <b>${hedefteler.length}</b> favori ürün hedef fiyatının altında: ${hedefteler.map(o => esc(o.fav.ad)).join(", ")}</div>`;
+    html += `
+      <div class="fav-araclar">
+        <div class="fav-sirala">${chip("ad", "A–Z")}${chip("son", "Son alınan")}${chip("artan", "En çok artan")}${chip("hedef", "Hedefe yakın")}</div>
+        <button class="fav-grupla ${S.favGrupla ? "active" : ""}" data-action="fav-grupla" aria-pressed="${S.favGrupla}">Kategoriye göre</button>
+      </div>`;
+    const sirali = favSirali(ozetler);
+    if (S.favGrupla) {
+      const gruplar = {};
+      sirali.forEach(o => { (gruplar[o.kategori] = gruplar[o.kategori] || []).push(o); });
+      Object.keys(gruplar).sort((a, b) => a.localeCompare(b, "tr")).forEach(g => {
+        html += `<div class="fav-grup-baslik">${esc(g)} <span>${gruplar[g].length}</span></div>` + gruplar[g].map(favKartHTML).join("");
+      });
+    } else html += sirali.map(favKartHTML).join("");
+    html += `</div>`;
+    el.innerHTML = html;
+  }
+  if (odak) { const i = document.getElementById("fav-arama"); if (i) { i.focus(); try { i.setSelectionRange(secim[0], secim[1]); } catch (e) {} } }
+}
+function favListeyeEkle(key) {
+  const fav = S.favoriler.find(f => favAnahtar(f.ad) === key);
+  if (!fav) return;
+  if (S.urunler.some(u => favAnahtar(u.ad) === key)) { toastGoster("Bu ürün zaten listede"); return; }
+  const kay = favGecmisi(fav.ad), son = kay[kay.length - 1];
+  if (!son) return;
+  S.urunler = [{ id: Date.now(), ad: son.ad, birim: son.birim, fiyat: son.fiyat, miktar: son.miktar, kacTane: 1, birimFiyati: son.birimFiyati, satirToplami: son.fiyat, girisModu: son.girisModu || "toplam", baskasiAdet: 0, kimIcin: "", marketAdi: son.marketAdi || "" }, ...S.urunler];
+  urunKaydet();
+  render();
+  toastGoster(`✓ ${son.ad} listeye eklendi (${paraFmt(son.fiyat)}₺)`);
 }
 
 /* ============ GERİ AL ============ */
@@ -1397,6 +1689,7 @@ function adUygula(keys, yeniAd) {
   const r = adlariDegistir({ arsiv: S.arsiv, urunler: S.urunler, urunGecmisi: S.urunGecmisi }, keys, yeniAd);
   S.arsiv = r.arsiv; S.urunler = r.urunler; S.urunGecmisi = r.urunGecmisi;
   arsivKaydet(); urunKaydet(); gecmisKaydet();
+  favorileriYenidenAdlandir(keys, yeniAd);
   const set = new Set(keys);
   S.adSecili = (S.adSecili || []).filter((k) => !set.has(k));
   S.adDuzenle = null;
@@ -1660,6 +1953,8 @@ const IKON = {
   puan: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M2.5 10h19M6.5 15h4"/></svg>',
   yedek: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 16.5A4.5 4.5 0 0 0 17.5 8h-1.3A7 7 0 1 0 4 14.9"/><path d="M12 12v9M8.5 15.5 12 12l3.5 3.5"/></svg>',
   arti: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+  yildiz: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg>',
+  yildizDolu: '<svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg>',
   ara: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
   kalem: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="m13.5 6.5 4 4"/></svg>',
   cop: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>',
@@ -1717,7 +2012,8 @@ function formHTML() {
       <div class="sik-liste">${sik.map(n => `<button type="button" class="sik-chip" data-action="sik-sec" data-ad="${esc(n)}">${esc(n)}</button>`).join("")}</div>
     </div>` : ""}
     <div style="position:relative;">
-      <input type="text" id="ad-input" placeholder="Ürün adı" autocomplete="off" autocorrect="off" autocapitalize="sentences" spellcheck="false" enterkeyhint="next" />
+      <input type="text" id="ad-input" placeholder="Ürün adı" autocomplete="off" autocorrect="off" autocapitalize="sentences" spellcheck="false" enterkeyhint="next" style="padding-right:40px;" />
+      <button type="button" id="form-fav-btn" class="form-fav" data-action="form-fav" aria-label="Favoriye ekle" title="Favoriye ekle">${IKON.yildiz}</button>
       <div id="oneri-kutu" class="oneri-kutu" role="listbox"></div>
     </div>
     <div class="fiyat-ipucu" id="fiyat-ipucu"></div>
@@ -1780,6 +2076,7 @@ function formHTML() {
 function sayfaBasligi() {
   if (S.mod === "gecmis") return { baslik: "Geçmiş", alt: S.arsiv.length ? `${S.arsiv.length} alışveriş` : "" };
   if (S.mod === "puan") return { baslik: "Kart puanı", alt: "" };
+  if (S.mod === "favori") return { baslik: "Favoriler", alt: S.favoriler.length ? `${S.favoriler.length} ürün` : "" };
   if (S.mod === "yedek") return { baslik: "Yedek", alt: `Sürüm ${UYGULAMA_SURUMU}` };
   const adet = S.urunler.reduce((a,u)=>a+u.kacTane,0);
   const sepetteSayi = S.urunler.filter(u => u.sepette).length;
@@ -1832,6 +2129,7 @@ function render() {
 
       <div id="gecmis-panel" style="display:${S.mod==="gecmis"?"block":"none"}"></div>
       <div id="puan-panel" style="display:${S.mod==="puan"?"block":"none"}"></div>
+      <div id="fav-panel" style="display:${S.mod==="favori"?"block":"none"}"></div>
 
       ${S.mod==="yedek" ? `
       <div class="backup-card">
@@ -1866,8 +2164,8 @@ function render() {
         ${navBtn("liste", "Liste", IKON.liste, S.urunler.length || "")}
         ${navBtn("gecmis", "Geçmiş", IKON.gecmis, "")}
         <button class="nav-ekle" data-action="form-ac" aria-label="Ürün ekle">${IKON.arti}</button>
+        ${navBtn("favori", "Favoriler", IKON.yildiz, "")}
         ${navBtn("puan", "Puan", IKON.puan, "")}
-        ${navBtn("yedek", "Yedek", IKON.yedek, "")}
       </nav>
     </div>
 
@@ -1898,8 +2196,9 @@ function render() {
   renderScanPanel();
   if (S.mod === "gecmis") renderGecmis();
   if (S.mod === "puan") renderPuan();
+  if (S.mod === "favori") renderFavoriler();
   if (S.yedekAcik) {
-    document.getElementById("yedek-metin").value = JSON.stringify({ urunler: S.urunler, urunGecmisi: S.urunGecmisi, arsiv: S.arsiv, kartKampanyalari: S.kartKampanyalari, kuralTipleri: S.kuralTipleri });
+    document.getElementById("yedek-metin").value = JSON.stringify({ urunler: S.urunler, urunGecmisi: S.urunGecmisi, arsiv: S.arsiv, kartKampanyalari: S.kartKampanyalari, kuralTipleri: S.kuralTipleri, favoriler: S.favoriler });
   }
   renderDatalist();
   if (S.formAcik && eskiSheetScroll) {
@@ -1915,7 +2214,7 @@ function render() {
 // Paylaş menüsü yoksa (ör. bilgisayar) normal indirme yapılır.
 async function yedekDosyaKaydet() {
   const mesaj = (m) => { const el = document.getElementById("yedek-mesaj"); if (el) el.textContent = m; };
-  const veri = JSON.stringify({ urunler: S.urunler, urunGecmisi: S.urunGecmisi, arsiv: S.arsiv, kartKampanyalari: S.kartKampanyalari, kuralTipleri: S.kuralTipleri }, null, 2);
+  const veri = JSON.stringify({ urunler: S.urunler, urunGecmisi: S.urunGecmisi, arsiv: S.arsiv, kartKampanyalari: S.kartKampanyalari, kuralTipleri: S.kuralTipleri, favoriler: S.favoriler }, null, 2);
   const dosyaAdi = `market-listem-yedek-${yerelGunAnahtari(new Date())}.json`;
   try {
     const dosya = new File([veri], dosyaAdi, { type: "application/json" });
@@ -2013,10 +2312,13 @@ window.addEventListener("scroll", yukariButonuGuncelle, { passive: true });
 /* ============ HEADER ============ */
 function renderHeaderRight() {
   const el = document.getElementById("header-right");
-  if (S.mod !== "liste" || S.urunler.length === 0) { el.innerHTML = ""; return; }
+  // Yedek alt menüden çıktı: sağ üstteki bulut simgesiyle açılır
+  const yedekBtn = `<button class="ust-ikon ${S.mod === "yedek" ? "aktif" : ""}" data-action="yedek-toggle" aria-label="Yedek">${IKON.yedek}</button>`;
+  if (S.mod !== "liste" || S.urunler.length === 0) { el.innerHTML = yedekBtn; return; }
   el.innerHTML = `
     <button class="linkbtn green" data-action="siralaAZ">A–Z</button>
     <button class="linkbtn" data-action="temizle">Temizle</button>
+    ${yedekBtn}
   `;
 }
 
@@ -2207,6 +2509,7 @@ function renderKacTaneKutusu() {
 }
 
 function renderPreview() {
+  formFavGuncelle();
   const { ad, fiyat, miktar, kgModuAktif, adetToplamModuAktif } = formDegerleri();
   const gecerli = fiyat > 0 && miktar > 0 && S.kacTane >= 0;
   const bf = birimFiyatiHesapla(fiyat, miktar, S.birim);
@@ -2409,7 +2712,7 @@ function renderList() {
       </button>
       <div class="item-info" data-action="duzenle-satir" data-id="${u.id}">
         <div class="item-name ${baskasi?"baskasi":""}">
-          ${esc(u.ad)}
+          ${esc(u.ad)}${favYildizHTML(u.ad, "satir")}
           ${u.kacTane===0?`<span class="item-tag tag-kacTane">almadım, fiyat takibi</span>`:""}
           ${baskasi?`<span class="item-tag tag-baskasi">${u.kacTane>1?`${u.baskasiAdet}/${u.kacTane} `:""}${u.kimIcin?esc(u.kimIcin)+" için":"başkası için"}</span>`:""}
         </div>
@@ -2520,7 +2823,7 @@ function kategoriSecHTML(yer) {
 }
 
 // Gramla girilen üründe 1 tanesinin (paket/adet) fiyatı: kg fiyatının yanında gösterilir
-const UYGULAMA_SURUMU = "v32";
+const UYGULAMA_SURUMU = "v33";
 function tekAdetFiyati(u) {
   if (!u) return 0;
   const f = Number(u.fiyat);
@@ -2658,7 +2961,7 @@ function renderGecmis() {
       html += `<div class="compare-list">` + aramaSonuc.map((sonuc, idx) => `
         <div style="${idx !== aramaSonuc.length-1 ? 'border-bottom:1px solid var(--line);' : ''}">
           <div style="padding:12px 16px 4px;">
-            <span style="font-size:12.5px; font-weight:800; color:var(--ink);">${esc(sonuc.ad)}</span>
+            <span style="font-size:12.5px; font-weight:800; color:var(--ink);">${esc(sonuc.ad)}</span>${favYildizHTML(sonuc.ad, "satir")}
             <span style="font-size:10px; color:var(--muted); margin-left:6px;">${sonuc.kayitlar.length} kayıt</span>
           </div>
           ${sonuc.kayitlar.length >= 2 ? `<div style="padding:0 12px;">${fiyatGrafigiSVG(sonuc.kayitlar)}</div>` : ""}
@@ -2686,7 +2989,7 @@ function renderGecmis() {
             <div>
               <button data-action="karsilastirma-toggle" data-ad="${esc(k.ad)}" style="width:100%; display:flex; align-items:center; justify-content:space-between; padding:10px 16px; background:none; border:none; cursor:pointer; text-align:left;">
                 <div style="min-width:0;">
-                  <div class="compare-name">${esc(k.ad)}</div>
+                  <div class="compare-name">${esc(k.ad)}${favYildizHTML(k.ad, "satir")}</div>
                   <div class="compare-sub">${paraFmt(k.onceki.birimFiyati)}₺${k.onceki.marketAdi?` (${esc(k.onceki.marketAdi)})`:""} → ${paraFmt(k.sonraki.birimFiyati)}₺${k.sonraki.marketAdi?` (${esc(k.sonraki.marketAdi)})`:""} /${k.birim==="gram"?"kg":"adet"}</div>
                 </div>
                 <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
@@ -3450,6 +3753,7 @@ document.addEventListener("click", (e) => {
     renderGecmis();
   }
   else if (action === "kayittan-duzenle") {
+    if (S.mod !== "gecmis") { S.mod = "gecmis"; render(); } // Favoriler sayfasından gelindiyse Geçmiş'e geç
     kayittanDuzenlemeyeGit(Number(t.dataset.arsiv), Number(t.dataset.urun));
   }
   else if (action === "arsiv-sil") {
@@ -3650,6 +3954,32 @@ document.addEventListener("click", (e) => {
   else if (action === "tarama-kapat") { S.taramaAcik = false; S.taramaSonuclari=[]; S.taramaHata=""; S.fisMetniGecici=""; render(); }
   else if (action === "fis-ayristir") { fisAyristir(); }
   else if (action === "tarama-listeye-ekle") { taramaListeyeEkle(); }
+  else if (action === "fav-toggle") {
+    favToggle(t.dataset.ad);
+    if (S.mod === "favori") renderFavoriler();
+    else if (S.mod === "gecmis") renderGecmis();
+    else renderList();
+    formFavGuncelle();
+  }
+  else if (action === "form-fav") {
+    const inp = document.getElementById("ad-input");
+    favToggle(inp ? inp.value : "");
+    formFavGuncelle(); renderList();
+  }
+  else if (action === "fav-ac") { const k = t.dataset.key; S.favAcik = S.favAcik === k ? null : k; renderFavoriler(); }
+  else if (action === "fav-sirala") { S.favSirala = t.dataset.tur; renderFavoriler(); }
+  else if (action === "fav-grupla") { S.favGrupla = !S.favGrupla; renderFavoriler(); }
+  else if (action === "fav-arama-temizle") { S.favArama = ""; renderFavoriler(); document.getElementById("fav-arama")?.focus(); }
+  else if (action === "fav-listeye") { favListeyeEkle(t.dataset.key); }
+  else if (action === "fav-hedef-kaydet" || action === "fav-hedef-sil") {
+    const k = t.dataset.key;
+    const inp = document.querySelector(`[data-fav-hedef="${CSS.escape(k)}"]`);
+    const deger = action === "fav-hedef-sil" ? 0 : parseFloat(String(inp ? inp.value : "").replace(/\s/g, "").replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", "."));
+    if (action === "fav-hedef-kaydet" && !(deger > 0)) { toastGoster("Geçerli bir hedef fiyat yaz"); return; }
+    S.favoriler = S.favoriler.map(f => favAnahtar(f.ad) === k ? { ...f, hedef: deger > 0 ? deger : null } : f);
+    favoriKaydet(); renderFavoriler();
+    toastGoster(deger > 0 ? `🎯 Hedef fiyat ${paraFmt(deger)}₺ kaydedildi` : "Hedef fiyat kaldırıldı");
+  }
   else if (action === "yedek-toggle") { S.mod = S.mod === "yedek" ? "liste" : "yedek"; render(); }
   else if (action === "yedek-dosya-indir") { yedekDosyaKaydet(); }
   else if (action === "yedek-dosya-sec") { document.getElementById("yedek-dosya-input").click(); }
@@ -3720,6 +4050,12 @@ document.addEventListener("input", (e) => {
   if (S.arsivDraft && e.target.id === "arsiv-draft-ad") { S.arsivDraft.ad = e.target.value; onerileriGoster(e.target.value, "arsiv-oneri-kutu"); }
   if (S.arsivDraft && e.target.id === "arsiv-draft-kimicin") S.arsivDraft.kimIcin = e.target.value;
   if (e.target.id === "form-kimicin") S.formKimIcin = e.target.value;
+  if (e.target.id === "fav-arama") {
+    S.favArama = e.target.value;
+    renderFavAramaSonuc();
+    const w = e.target.parentElement, var_ = w && w.querySelector(".search-clear");
+    if (!!S.favArama !== !!var_) renderFavoriler();
+  }
   if (S.arsivDraft && ["arsiv-draft-fiyat","arsiv-draft-kgfiyat","arsiv-draft-miktar","arsiv-draft-kactane"].includes(e.target.id)) {
     if (e.target.id === "arsiv-draft-fiyat") S.arsivDraft.fiyat = e.target.value;
     if (e.target.id === "arsiv-draft-kgfiyat") S.arsivDraft.kgFiyati = e.target.value;
@@ -3752,6 +4088,14 @@ document.addEventListener("input", (e) => {
 });
 
 document.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && e.target.dataset && e.target.dataset.favHedef) {
+    e.preventDefault();
+    document.querySelector(`[data-action="fav-hedef-kaydet"][data-key="${CSS.escape(e.target.dataset.favHedef)}"]`)?.click();
+    return;
+  }
+  if ((e.key === "Enter" || e.key === " ") && e.target.getAttribute && e.target.getAttribute("role") === "button" && e.target.dataset.action) {
+    e.preventDefault(); e.target.click(); return;
+  }
   if (e.key === "Enter" && e.target.dataset && e.target.dataset.arsivIsim) {
     e.preventDefault();
     document.querySelector(`[data-action="arsiv-isim-kaydet"][data-id="${e.target.dataset.arsivIsim}"]`)?.click();
@@ -3794,6 +4138,7 @@ function verideniceAktar(metinHam) {
     else if (Array.isArray(obj.gecmisAlisverisler)) { S.arsiv = arsivOnar(obj.gecmisAlisverisler); arsivKaydet(); }
     if (Array.isArray(obj.kartKampanyalari)) { S.kartKampanyalari = kampanyaOnar(obj.kartKampanyalari); kampanyaKaydet(); }
     if (Array.isArray(obj.kuralTipleri) && obj.kuralTipleri.length > 0) { S.kuralTipleri = kuralTipiOnar(obj.kuralTipleri) || VARSAYILAN_KURAL_TIPLERI; kuralTipiKaydet(); }
+    if (Array.isArray(obj.favoriler)) { S.favoriler = favoriOnar(obj.favoriler); favoriKaydet(); }
     S.mod = "yedek";
     render();
     const m = `${obj.urunler.length} ürün, ${(obj.arsiv||obj.gecmisAlisverisler||[]).length} alışveriş geri yüklendi.`;

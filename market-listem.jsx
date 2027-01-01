@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef } from "react";
-import { ShoppingBasket, Plus, Minus, Trash2, Carrot, Pencil, X, Check, User, ArrowDownAZ, ChevronUp, ChevronDown, Search, History, TrendingUp, TrendingDown, Minus as MinusFlat, Save, ChevronRight, Camera, AlertTriangle, Layers, ArrowUp, List, CreditCard, Upload } from "lucide-react";
+import { ShoppingBasket, Plus, Minus, Trash2, Carrot, Pencil, X, Check, User, ArrowDownAZ, ChevronUp, ChevronDown, Search, History, TrendingUp, TrendingDown, Minus as MinusFlat, Save, ChevronRight, Camera, AlertTriangle, Layers, ArrowUp, List, CreditCard, Upload, Star } from "lucide-react";
 
 const YONTEM_SECENEKLERI = [
   { yontem: "gunluk_toplam", ad: "Gün İçi Toplama Dayalı", aciklama: "Aynı gündeki alışverişler toplanır, o günün toplamı eşiği kaç kez geçtiyse o kadar kez ödül verir" },
@@ -96,6 +96,166 @@ const arsivMarketi = (a) => {
   return m && m[1].trim() ? m[1].trim() : "";
 };
 const urunMarketi = (u, a) => (u.marketAdi || "").trim() || arsivMarketi(a);
+
+/* ================= FAVORİLER (HTML metni üreten ortak parçalar) ================= */
+// Favori: { ad, hedef, eklenme } — hedef (isteğe bağlı) kg/adet başına hedef fiyat
+const FAV_YILDIZ = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg>';
+const FAV_YILDIZ_DOLU = FAV_YILDIZ.replace('fill="none"', 'fill="currentColor"');
+const FAV_SARI = "#E8A317";
+const favAnahtar = (ad) => String(ad || "").trim().toLocaleLowerCase("tr");
+function favoriOnar(liste) {
+  const gor = new Set(), out = [];
+  (Array.isArray(liste) ? liste : []).forEach((f) => {
+    const ad = String((f && f.ad) || "").trim(); const k = favAnahtar(ad);
+    if (!ad || gor.has(k)) return; gor.add(k);
+    const h = Number(f.hedef);
+    out.push({ ad, hedef: h > 0 ? h : null, eklenme: f.eklenme || new Date().toISOString() });
+  });
+  return out;
+}
+function favGecmisiHesapla(ad, arsiv) {
+  const k = favAnahtar(ad), out = [];
+  arsiv.forEach((a) => (a.urunler || []).forEach((u) => {
+    if (favAnahtar(u.ad) !== k || !(u.birimFiyati > 0)) return;
+    out.push({ ad: u.ad, tarih: a.tarih, alisverisIsim: a.isim, kategori: a.kategori || "Market", marketAdi: urunMarketi(u, a), birimFiyati: u.birimFiyati, birim: u.birim, fiyat: u.fiyat, miktar: u.miktar, girisModu: u.girisModu, arsivId: a.id, urunId: u.id });
+  }));
+  return out.sort((x, y) => new Date(x.tarih) - new Date(y.tarih));
+}
+function favOzetiHesapla(fav, arsiv, urunler) {
+  const kay = favGecmisiHesapla(fav.ad, arsiv);
+  const son = kay[kay.length - 1] || null;
+  const ayni = son ? kay.filter((x) => x.birim === son.birim) : [];
+  const onceki = ayni.length > 1 ? ayni[ayni.length - 2] : null;
+  const yuzde = son && onceki && onceki.birimFiyati > 0 ? ((son.birimFiyati - onceki.birimFiyati) / onceki.birimFiyati) * 100 : null;
+  const fiyatlar = ayni.map((x) => x.birimFiyati);
+  return {
+    fav, kay, ayni, son, onceki, yuzde,
+    hedefAltinda: !!(son && fav.hedef && son.birimFiyati <= fav.hedef + 1e-9),
+    enDusuk: fiyatlar.length ? Math.min(...fiyatlar) : null, enYuksek: fiyatlar.length ? Math.max(...fiyatlar) : null,
+    ortalama: fiyatlar.length ? fiyatlar.reduce((a, b) => a + b, 0) / fiyatlar.length : null,
+    kategori: son ? son.kategori : "Diğer", listede: urunler.some((u) => favAnahtar(u.ad) === favAnahtar(fav.ad)),
+  };
+}
+function favSparkSVG(veri) {
+  if (veri.length < 2) return "";
+  const W = 64, H = 22, f = veri.map((x) => x.birimFiyati);
+  let mn = Math.min(...f), mx = Math.max(...f); if (mx - mn < 0.001) { mn -= 1; mx += 1; }
+  const pts = f.map((v, i) => [2 + (i * (W - 4)) / (f.length - 1), 2 + (1 - (v - mn) / (mx - mn)) * (H - 4)]);
+  const renk = f[f.length - 1] > f[f.length - 2] + 0.005 ? "var(--ml-coral)" : f[f.length - 1] < f[f.length - 2] - 0.005 ? "var(--ml-green)" : "var(--ml-muted)";
+  const son = pts[pts.length - 1];
+  return `<svg class="fav-spark" viewBox="0 0 ${W} ${H}" aria-hidden="true"><polyline points="${pts.map((p) => p.map((n) => n.toFixed(1)).join(",")).join(" ")}" fill="none" stroke="${renk}" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${son[0].toFixed(1)}" cy="${son[1].toFixed(1)}" r="2.2" fill="${renk}"/></svg>`;
+}
+const favSayiMetni = (n) => { const x = Math.round((Number(n) || 0) * 100) / 100; return String(x).replace(".", ","); };
+const favMiktarFmt = (n) => (Number(n) || 0).toLocaleString("tr-TR", { maximumFractionDigits: 0 });
+function favKartHTML(o, acik) {
+  const { fav, son, yuzde, hedefAltinda } = o;
+  const k = htmlKacis(favAnahtar(fav.ad));
+  const br = son ? (son.birim === "gram" ? "kg" : "adet") : "";
+  const degisim = yuzde === null ? "" : Math.abs(yuzde) < 0.05
+    ? `<span class="fav-degisim sabit">– aynı</span>`
+    : `<span class="fav-degisim ${yuzde > 0 ? "artti" : "azaldi"}">${yuzde > 0 ? "▲ +" : "▼ "}${tlFmt(yuzde)}%</span>`;
+  const paketBilgi = son ? (son.birim === "gram" ? `${favMiktarFmt(son.miktar)} g · ${tlFmt(son.fiyat)}₺` : son.miktar > 1 ? `${favMiktarFmt(son.miktar)} adet/koli · 1 koli ${tlFmt(son.fiyat)}₺` : "") : "";
+  let html = `
+  <div class="fav-kart ${hedefAltinda ? "hedefte" : ""} ${acik ? "acik" : ""}">
+    <div class="fav-ust" data-action="fav-ac" data-key="${k}" role="button" tabindex="0" aria-expanded="${acik}">
+      <div class="fav-sol">
+        <div class="fav-ad">${htmlKacis(fav.ad)}</div>
+        <div class="fav-alt">${son ? `${tarihKisa(son.tarih)}${son.marketAdi ? ` · ${htmlKacis(son.marketAdi)}` : ""} · ${o.kay.length} kayıt` : "Henüz kayıtlı fiyatı yok"}</div>
+        ${paketBilgi ? `<div class="fav-alt">${paketBilgi}</div>` : ""}
+      </div>
+      <div class="fav-sag">
+        ${son ? `<div class="fav-fiyat">${tlFmt(son.birimFiyati)}₺<small>/${br}</small></div>` : ""}
+        <div class="fav-sag-alt">${favSparkSVG(o.ayni)}${degisim}</div>
+      </div>
+    </div>
+    <div class="fav-rozetler">
+      ${hedefAltinda ? `<span class="fav-rozet hedef">🎯 Hedefin altında (${tlFmt(fav.hedef)}₺)</span>` : fav.hedef ? `<span class="fav-rozet">🎯 Hedef ${tlFmt(fav.hedef)}₺/${br || "birim"}</span>` : ""}
+      ${o.listede ? `<span class="fav-rozet listede">✓ Listede</span>` : ""}
+      <span class="fav-bosluk"></span>
+      ${son ? `<button class="fav-liste-btn" data-action="fav-listeye" data-key="${k}" ${o.listede ? "disabled" : ""}>${o.listede ? "Listede" : "+ Listeye"}</button>` : ""}
+    </div>`;
+  if (acik) {
+    html += `<div class="fav-detay">
+      ${o.ayni.length >= 2 ? fiyatGrafigiSVG(o.ayni) : ""}
+      ${son ? `<div class="fav-istat">
+        <div><span>En düşük</span><b>${tlFmt(o.enDusuk)}₺</b></div>
+        <div><span>Ortalama</span><b>${tlFmt(o.ortalama)}₺</b></div>
+        <div><span>En yüksek</span><b>${tlFmt(o.enYuksek)}₺</b></div>
+      </div>` : ""}
+      <div class="fav-hedef">
+        <label>🎯 Hedef fiyat${br ? ` (₺/${br})` : ""}</label>
+        <input type="text" inputmode="decimal" data-fav-hedef="${k}" placeholder="örn. ${son ? tlFmt(Math.floor(son.birimFiyati * 0.9)) : "50,00"}" value="${fav.hedef ? favSayiMetni(fav.hedef) : ""}" />
+        <button data-action="fav-hedef-kaydet" data-key="${k}">Kaydet</button>
+        ${fav.hedef ? `<button class="sil" data-action="fav-hedef-sil" data-key="${k}">Kaldır</button>` : ""}
+      </div>
+      ${o.kay.length ? `<div class="fav-gecmis-baslik">TÜM GEÇMİŞ (${o.kay.length} kayıt) — düzenlemek için birine dokun</div>
+      <div class="fav-gecmis">
+        ${[...o.kay].reverse().map((x, i, arr) => {
+          const onc = arr[i + 1];
+          const d = onc && onc.birim === x.birim && onc.birimFiyati > 0 ? ((x.birimFiyati - onc.birimFiyati) / onc.birimFiyati) * 100 : null;
+          return `<button data-action="fav-kayit" data-arsiv="${x.arsivId}" data-urun="${x.urunId}">
+            <div><div class="t">${new Date(x.tarih).toLocaleDateString("tr-TR", { day: "2-digit", month: "short", year: "numeric" })}</div><div class="m">${htmlKacis(x.marketAdi || x.alisverisIsim || "")}</div></div>
+            <div class="f">${d !== null && Math.abs(d) >= 0.05 ? `<span class="${d > 0 ? "artti" : "azaldi"}">${d > 0 ? "▲" : "▼"}${tlFmt(Math.abs(d))}%</span>` : ""}<b>${tlFmt(x.birimFiyati)}₺/${x.birim === "gram" ? "kg" : "adet"}</b></div>
+          </button>`;
+        }).join("")}
+      </div>` : ""}
+      <button class="fav-cikar" data-action="fav-toggle" data-ad="${htmlKacis(fav.ad)}">☆ Favorilerden çıkar</button>
+    </div>`;
+  }
+  return html + `</div>`;
+}
+function favSirali(ozetler, tur) {
+  const arr = [...ozetler];
+  const tarih = (o) => (o.son ? new Date(o.son.tarih).getTime() : 0);
+  if (tur === "son") arr.sort((a, b) => tarih(b) - tarih(a));
+  else if (tur === "artan") arr.sort((a, b) => (b.yuzde ?? -1e9) - (a.yuzde ?? -1e9));
+  else if (tur === "hedef") {
+    const puan = (o) => (!o.fav.hedef || !o.son ? 1e9 : (o.son.birimFiyati - o.fav.hedef) / o.fav.hedef);
+    arr.sort((a, b) => puan(a) - puan(b));
+  } else arr.sort((a, b) => a.fav.ad.localeCompare(b.fav.ad, "tr"));
+  return arr;
+}
+function favSayfaHTML({ favoriler, arsiv, urunler, kayitlar, arama, sirala, grupla, acikKey }) {
+  const favSet = new Set(favoriler.map((f) => favAnahtar(f.ad)));
+  let html = "";
+  const q = (arama || "").trim();
+  if (q) {
+    const sonuc = kayitlar.filter((k) => aramaEslesir(k.ad, q)).sort((a, b) => aramaPuani(a.ad, q) - aramaPuani(b.ad, q) || a.ad.localeCompare(b.ad, "tr")).slice(0, 12);
+    const yeniAd = q.length > 1 && !kayitlar.some((k) => favAnahtar(k.ad) === favAnahtar(q));
+    html += `<div class="fav-arama-sonuc">${!sonuc.length && !yeniAd ? `<div class="fav-bos-sonuc">Eşleşen ürün yok</div>` : ""}
+      ${sonuc.map((k) => {
+        const dolu = favSet.has(favAnahtar(k.ad));
+        return `<button class="fav-arama-satir" data-action="fav-toggle" data-ad="${htmlKacis(k.ad)}">
+          <span class="fav-yildiz ${dolu ? "dolu" : ""}">${dolu ? FAV_YILDIZ_DOLU : FAV_YILDIZ}</span>
+          <span class="ad">${htmlKacis(k.ad)}</span>
+          <span class="f">${k.birimFiyati > 0 ? `${tlFmt(k.birimFiyati)}₺/${k.birim === "gram" ? "kg" : "adet"}` : ""}</span>
+        </button>`;
+      }).join("")}
+      ${yeniAd ? `<button class="fav-arama-satir" data-action="fav-toggle" data-ad="${htmlKacis(q)}"><span class="fav-yildiz">${FAV_YILDIZ}</span><span class="ad">“${htmlKacis(q)}” adını favoriye ekle</span><span class="f">yeni</span></button>` : ""}
+    </div>`;
+  }
+  if (!favoriler.length) {
+    return html + `<div class="fav-bos"><b>★ Henüz favori ürün yok</b>Yukarıdan ürün arayıp yıldıza dokun. Alışveriş listesinde, Ürün ekle penceresinde ve Geçmiş › Fiyatlar'da ürün adlarının yanındaki ☆ ile de ekleyebilirsin.</div>`;
+  }
+  const ozetler = favoriler.map((f) => favOzetiHesapla(f, arsiv, urunler));
+  const hedefteler = ozetler.filter((o) => o.hedefAltinda);
+  if (hedefteler.length) html += `<div class="fav-uyari">🎯 <b>${hedefteler.length}</b> favori ürün hedef fiyatının altında: ${hedefteler.map((o) => htmlKacis(o.fav.ad)).join(", ")}</div>`;
+  const chip = (tur, ad) => `<button class="${sirala === tur ? "active" : ""}" data-action="fav-sirala" data-tur="${tur}">${ad}</button>`;
+  html += `<div class="fav-araclar">
+    <div class="fav-sirala">${chip("ad", "A–Z")}${chip("son", "Son alınan")}${chip("artan", "En çok artan")}${chip("hedef", "Hedefe yakın")}</div>
+    <button class="fav-grupla ${grupla ? "active" : ""}" data-action="fav-grupla" aria-pressed="${grupla}">Kategoriye göre</button>
+  </div>`;
+  const sirali = favSirali(ozetler, sirala);
+  const kart = (o) => favKartHTML(o, acikKey === favAnahtar(o.fav.ad));
+  if (grupla) {
+    const gruplar = {};
+    sirali.forEach((o) => { (gruplar[o.kategori] = gruplar[o.kategori] || []).push(o); });
+    Object.keys(gruplar).sort((a, b) => a.localeCompare(b, "tr")).forEach((g) => {
+      html += `<div class="fav-grup-baslik">${htmlKacis(g)} <span>${gruplar[g].length}</span></div>` + gruplar[g].map(kart).join("");
+    });
+  } else html += sirali.map(kart).join("");
+  return html;
+}
 
 // Bir ürünün birim fiyatının zaman içindeki değişimi (çizgi grafik, SVG metni)
 function fiyatGrafigiSVG(kayitlarHam) {
@@ -771,7 +931,7 @@ class HataSiniri extends React.Component {
   }
 }
 
-const UYGULAMA_SURUMU = "v32";
+const UYGULAMA_SURUMU = "v33";
 // Bir tanesinin (paket/adet) fiyatı
 function tekAdetFiyati(u) {
   if (!u) return 0;
@@ -887,6 +1047,26 @@ function MarketListemUygulama() {
   const [adDuzenle, setAdDuzenle] = useState(null);
   const [adTur, setAdTur] = useState("urun"); // "urun" | "market"
   const [farkliAdlar, setFarkliAdlar] = useState([]);
+
+  /* ---- Favoriler ---- */
+  const [favoriler, setFavoriler] = useState([]);
+  const [favArama, setFavArama] = useState("");
+  const [favSirala, setFavSirala] = useState("ad");
+  const [favGrupla, setFavGrupla] = useState(false);
+  const [favAcik, setFavAcik] = useState(null);
+  const favOkundu = useRef(false);
+  useEffect(() => {
+    (async () => {
+      try { const r = await window.storage.get("market-favoriler", false); setFavoriler(favoriOnar(JSON.parse((r && r.value) || "[]"))); } catch (e) { /* yok */ }
+      favOkundu.current = true;
+    })();
+  }, []);
+  useEffect(() => {
+    if (!favOkundu.current) return;
+    const t = setTimeout(() => { try { window.storage.set("market-favoriler", JSON.stringify(favoriler), false); } catch (e) { /* önemli değil */ } }, 400);
+    return () => clearTimeout(t);
+  }, [favoriler]);
+  const favMi = (ad) => { const k = favAnahtar(ad); return !!k && favoriler.some((f) => favAnahtar(f.ad) === k); };
   useEffect(() => {
     (async () => { try { const r = await window.storage.get("market-farkli-adlar", false); const v = JSON.parse((r && r.value) || "[]"); if (Array.isArray(v)) setFarkliAdlar(v); } catch (e) { /* yok */ } })();
   }, []);
@@ -1789,11 +1969,89 @@ function MarketListemUygulama() {
     }
     const r = adlariDegistir({ arsiv: gecmisAlisverisler, urunler, urunGecmisi }, keys, yeniAd);
     setGecmisAlisverisler(r.arsiv); setUrunler(r.urunler); setUrunGecmisi(r.urunGecmisi);
+    // Birleştirilen adlar favorideyse favori de yeni ada geçer
+    setFavoriler((prev) => {
+      const set = new Set(keys.map(favAnahtar));
+      let hedef = null, vardi = false;
+      prev.forEach((f) => { if (set.has(favAnahtar(f.ad))) { vardi = true; if (!hedef && f.hedef) hedef = f.hedef; } });
+      if (!vardi) return prev;
+      return [...prev.filter((f) => !set.has(favAnahtar(f.ad)) && favAnahtar(f.ad) !== favAnahtar(yeniAd)), { ad: yeniAd, hedef, eklenme: new Date().toISOString() }];
+    });
     const set = new Set(keys);
     setAdSecili((x) => x.filter((k) => !set.has(k)));
     setAdDuzenle(null);
     geriAlGoster(keys.length > 1 ? `${keys.length} ad “${yeniAd}” olarak birleştirildi (${r.sayi} kayıt)` : `Ad “${yeniAd}” olarak düzeltildi (${r.sayi} kayıt)`, g);
   };
+  /* ---- Favoriler: işlemler ---- */
+  const favToggle = (adHam) => {
+    const ad = String(adHam || "").trim();
+    if (!ad || ad === "Ürün") { toastGoster("Önce ürün adını yaz"); return; }
+    const k = favAnahtar(ad);
+    if (favMi(ad)) { setFavoriler((p) => p.filter((f) => favAnahtar(f.ad) !== k)); toastGoster(`☆ ${ad} favorilerden çıkarıldı`); }
+    else { setFavoriler((p) => (p.some((f) => favAnahtar(f.ad) === k) ? p : [...p, { ad, hedef: null, eklenme: new Date().toISOString() }])); toastGoster(`★ ${ad} favorilere eklendi`); }
+  };
+  const favListeyeEkle = (key) => {
+    const fav = favoriler.find((f) => favAnahtar(f.ad) === key);
+    if (!fav) return;
+    if (urunler.some((u) => favAnahtar(u.ad) === key)) { toastGoster("Bu ürün zaten listede"); return; }
+    const kay = favGecmisiHesapla(fav.ad, gecmisAlisverisler), son = kay[kay.length - 1];
+    if (!son) return;
+    setUrunler((prev) => [{ id: Date.now(), ad: son.ad, birim: son.birim, fiyat: son.fiyat, miktar: son.miktar, kacTane: 1, birimFiyati: son.birimFiyati, satirToplami: son.fiyat, girisModu: son.girisModu || "toplam", baskasiAdet: 0, kimIcin: "", marketAdi: son.marketAdi || "" }, ...prev]);
+    toastGoster(`✓ ${son.ad} listeye eklendi (${paraFmt(son.fiyat)}₺)`);
+  };
+  const favHedefYaz = (key, deger) => {
+    setFavoriler((p) => p.map((f) => (favAnahtar(f.ad) === key ? { ...f, hedef: deger > 0 ? deger : null } : f)));
+    toastGoster(deger > 0 ? `🎯 Hedef fiyat ${paraFmt(deger)}₺ kaydedildi` : "Hedef fiyat kaldırıldı");
+  };
+  const favTikla = (e) => {
+    const t = e.target.closest && e.target.closest("[data-action]");
+    if (!t || t.disabled) return;
+    const a = t.dataset.action;
+    if (a === "fav-toggle") favToggle(t.dataset.ad);
+    else if (a === "fav-ac") setFavAcik((x) => (x === t.dataset.key ? null : t.dataset.key));
+    else if (a === "fav-sirala") setFavSirala(t.dataset.tur);
+    else if (a === "fav-grupla") setFavGrupla((x) => !x);
+    else if (a === "fav-listeye") favListeyeEkle(t.dataset.key);
+    else if (a === "fav-hedef-kaydet" || a === "fav-hedef-sil") {
+      const key = t.dataset.key;
+      if (a === "fav-hedef-sil") { favHedefYaz(key, 0); return; }
+      const inp = [...e.currentTarget.querySelectorAll("[data-fav-hedef]")].find((x) => x.dataset.favHedef === key);
+      const deger = parseFloat(String(inp ? inp.value : "").replace(/\s/g, "").replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", "."));
+      if (!(deger > 0)) { toastGoster("Geçerli bir hedef fiyat yaz"); return; }
+      favHedefYaz(key, deger);
+    } else if (a === "fav-kayit") {
+      setMod("gecmis");
+      kayittanDuzenlemeyeGit({ arsivId: Number(t.dataset.arsiv), urunId: Number(t.dataset.urun) });
+    }
+  };
+  const favTus = (e) => {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    if (e.target.dataset && e.target.dataset.favHedef) {
+      if (e.key !== "Enter") return;
+      e.preventDefault();
+      const btn = [...e.currentTarget.querySelectorAll('[data-action="fav-hedef-kaydet"]')].find((b) => b.dataset.key === e.target.dataset.favHedef);
+      if (btn) btn.click();
+    } else if (e.target.getAttribute && e.target.getAttribute("role") === "button") { e.preventDefault(); e.target.click(); }
+  };
+  const favYildiz = (ad, boyut = 15) => {
+    if (!ad || ad === "Ürün") return null;
+    const dolu = favMi(ad);
+    return (
+      <span
+        role="button"
+        tabIndex={0}
+        onClick={(e) => { e.stopPropagation(); favToggle(ad); }}
+        onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); favToggle(ad); } }}
+        aria-label={dolu ? "Favorilerden çıkar" : "Favoriye ekle"}
+        title={dolu ? "Favorilerden çıkar" : "Favoriye ekle"}
+        className="inline-flex items-center justify-center shrink-0 cursor-pointer align-middle"
+        style={{ width: 22, height: 22, color: dolu ? FAV_SARI : MUTED, opacity: dolu ? 1 : 0.55 }}
+      >
+        <Star size={boyut} fill={dolu ? "currentColor" : "none"} strokeWidth={2} />
+      </span>
+    );
+  };
+
   const adlarTikla = (e) => {
     const t = e.target.closest && e.target.closest("[data-action]");
     if (!t) return;
@@ -2355,10 +2613,10 @@ function MarketListemUygulama() {
   // Yedek metni sadece yedek paneli açıkken hazırlanır. (Eskiden her dokunuşta tüm geçmiş yeniden
   // metne çevriliyordu; büyük bir geçmişte bu, mobilde her tuşa basışta takılmaya yol açıyordu.)
   const yedekJson = useMemo(
-    () => (yedekAcik ? JSON.stringify({ urunler, urunGecmisi, gecmisAlisverisler, kartKampanyalari, kuralTipleri }) : ""),
-    [yedekAcik, urunler, urunGecmisi, gecmisAlisverisler, kartKampanyalari, kuralTipleri]
+    () => (yedekAcik ? JSON.stringify({ urunler, urunGecmisi, gecmisAlisverisler, kartKampanyalari, kuralTipleri, favoriler }) : ""),
+    [yedekAcik, urunler, urunGecmisi, gecmisAlisverisler, kartKampanyalari, kuralTipleri, favoriler]
   );
-  const yedekMetniOlustur = () => yedekJson || JSON.stringify({ urunler, urunGecmisi, gecmisAlisverisler, kartKampanyalari, kuralTipleri });
+  const yedekMetniOlustur = () => yedekJson || JSON.stringify({ urunler, urunGecmisi, gecmisAlisverisler, kartKampanyalari, kuralTipleri, favoriler });
 
   const yedekTextareaRef = useRef(null);
 
@@ -2483,6 +2741,7 @@ function MarketListemUygulama() {
       if (gelenGecmis) setGecmisAlisverisler(arsivOnar(gelenGecmis));
       if (Array.isArray(obj.kartKampanyalari)) setKartKampanyalari(kampanyaOnar(obj.kartKampanyalari));
       if (kuralTipiOnar(obj.kuralTipleri)) setKuralTipleri(kuralTipiOnar(obj.kuralTipleri));
+      if (Array.isArray(obj.favoriler)) setFavoriler(favoriOnar(obj.favoriler));
       formuTemizle();
       setArsivDraft(null);
       // Yedekten dönüldüyse, okunamadığı için kilitlenen kısımlar artık bu yedekle kaydedilebilir
@@ -2519,7 +2778,7 @@ function MarketListemUygulama() {
   const temaDegiskenleri = {
     "--ml-ink": INK, "--ml-green": GREEN, "--ml-coral": CORAL, "--ml-purple": PURPLE, "--ml-muted": MUTED,
     "--ml-soft": SOFT, "--ml-line": LINE, "--ml-card": CARD, "--ml-golge": GOLGE,
-    "--ml-sec-yesil": SEC_YESIL, "--ml-sec-yesil-yazi": SEC_YESIL_YAZI, "--ml-green-soft": `${GREEN}24`, colorScheme: koyu ? "dark" : "light",
+    "--ml-sec-yesil": SEC_YESIL, "--ml-sec-yesil-yazi": SEC_YESIL_YAZI, "--ml-green-soft": `${GREEN}24`, "--ml-coral-soft": `${CORAL}1C`, "--ml-bg": BG, colorScheme: koyu ? "dark" : "light",
   };
 
   // Eklerken fiyat ipucu: bilinen bir ürünse son alışla ve en ucuz fiyatla karşılaştırır
@@ -2588,6 +2847,69 @@ function MarketListemUygulama() {
         /* Geçmiş: özet, grafik, market karşılaştırma */
         .ml-grafik { margin: 4px 0 10px; border-radius: 12px; background: var(--ml-soft); padding: 8px 6px 2px; color: var(--ml-ink); }
         .ml-grafik svg { display: block; width: 100%; height: auto; }
+        /* Favoriler */
+        .fav-sayfa .fav-yildiz { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; color: var(--ml-muted); flex-shrink: 0; }
+        .fav-sayfa .fav-yildiz svg { width: 15px; height: 15px; }
+        .fav-sayfa .fav-yildiz.dolu { color: ${FAV_SARI}; }
+        .fav-arama-sonuc { background: var(--ml-card); border-radius: 12px; box-shadow: var(--ml-golge); margin-bottom: 12px; overflow: hidden; }
+        .fav-arama-satir { width: 100%; display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-bottom: 1px solid var(--ml-line); text-align: left; color: var(--ml-ink); }
+        .fav-arama-satir:last-child { border-bottom: none; }
+        .fav-arama-satir .ad { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; }
+        .fav-arama-satir .f { font-size: 11px; color: var(--ml-muted); white-space: nowrap; }
+        .fav-bos-sonuc { padding: 12px; font-size: 12px; color: var(--ml-muted); text-align: center; }
+        .fav-bos { background: var(--ml-card); border-radius: 18px; box-shadow: var(--ml-golge); padding: 22px 18px; text-align: center; font-size: 12px; color: var(--ml-muted); line-height: 1.5; margin-top: 8px; }
+        .fav-bos b { display: block; font-size: 14px; color: var(--ml-ink); margin-bottom: 4px; }
+        .fav-uyari { background: var(--ml-green-soft); color: var(--ml-green); border-radius: 12px; padding: 10px 12px; font-size: 12px; line-height: 1.45; margin-bottom: 10px; }
+        .fav-araclar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+        .fav-sirala { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+        .fav-sirala::-webkit-scrollbar { display: none; }
+        .fav-sirala button, .fav-grupla { flex-shrink: 0; padding: 6px 10px; border-radius: 999px; border: 1px solid var(--ml-line); background: var(--ml-card); color: var(--ml-ink); font-size: 11px; font-weight: 650; white-space: nowrap; }
+        .fav-sirala button.active, .fav-grupla.active { background: var(--ml-sec-yesil); color: var(--ml-sec-yesil-yazi); border-color: rgba(31,122,92,.35); }
+        .fav-grup-baslik { font-size: 10.5px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; color: var(--ml-muted); margin: 14px 2px 6px; }
+        .fav-grup-baslik span { font-weight: 600; margin-left: 4px; }
+        .fav-kart { background: var(--ml-card); border-radius: 18px; box-shadow: var(--ml-golge); margin-bottom: 8px; overflow: hidden; border: 1px solid transparent; color: var(--ml-ink); }
+        .fav-kart.hedefte { border-color: rgba(31,122,92,.45); background: linear-gradient(0deg, var(--ml-green-soft), var(--ml-green-soft)), var(--ml-card); }
+        .fav-ust { display: flex; justify-content: space-between; gap: 10px; padding: 12px 14px 6px; cursor: pointer; }
+        .fav-sol { min-width: 0; flex: 1; }
+        .fav-ad { font-size: 13.5px; font-weight: 750; line-height: 1.3; }
+        .fav-alt { font-size: 10.5px; color: var(--ml-muted); margin-top: 2px; }
+        .fav-sag { display: flex; flex-direction: column; align-items: flex-end; flex-shrink: 0; }
+        .fav-fiyat { font-size: 16px; font-weight: 800; white-space: nowrap; }
+        .fav-fiyat small { font-size: 10px; font-weight: 600; color: var(--ml-muted); margin-left: 1px; }
+        .fav-sag-alt { display: flex; align-items: center; gap: 6px; margin-top: 3px; }
+        .fav-spark { width: 64px; height: 22px; }
+        .fav-degisim { font-size: 10.5px; font-weight: 750; padding: 1px 6px; border-radius: 999px; white-space: nowrap; }
+        .fav-degisim.artti { background: var(--ml-coral-soft); color: var(--ml-coral); }
+        .fav-degisim.azaldi { background: var(--ml-green-soft); color: var(--ml-green); }
+        .fav-degisim.sabit { color: var(--ml-muted); }
+        .fav-rozetler { display: flex; align-items: center; gap: 6px; padding: 2px 14px 10px; flex-wrap: wrap; }
+        .fav-bosluk { flex: 1; }
+        .fav-rozet { font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: var(--ml-soft); color: var(--ml-muted); }
+        .fav-rozet.hedef { background: var(--ml-green); color: #fff; }
+        .fav-rozet.listede { background: var(--ml-sec-yesil); color: var(--ml-sec-yesil-yazi); }
+        .fav-liste-btn { background: var(--ml-green); color: #fff; font-size: 11px; font-weight: 750; padding: 6px 12px; border-radius: 999px; }
+        .fav-liste-btn:disabled { background: var(--ml-soft); color: var(--ml-muted); }
+        .fav-detay { border-top: 1px solid var(--ml-line); padding: 10px 14px 12px; }
+        .fav-detay .grafik-kutu, .fav-detay .ml-grafik { margin: 4px 0 8px; }
+        .fav-istat { display: grid; grid-template-columns: repeat(3,1fr); gap: 6px; margin: 8px 0 10px; }
+        .fav-istat div { background: var(--ml-soft); border-radius: 10px; padding: 6px 8px; text-align: center; }
+        .fav-istat span { display: block; font-size: 9.5px; color: var(--ml-muted); }
+        .fav-istat b { font-size: 12.5px; }
+        .fav-hedef { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; background: var(--ml-soft); border-radius: 10px; padding: 8px 10px; margin-bottom: 10px; }
+        .fav-hedef label { font-size: 11px; font-weight: 700; width: 100%; }
+        .fav-hedef input { flex: 1; min-width: 90px; padding: 7px 9px; border-radius: 8px; border: 1px solid var(--ml-line); background: var(--ml-card); color: var(--ml-ink); font-size: 13px; outline: none; }
+        .fav-hedef button { background: var(--ml-green); color: #fff; font-size: 11px; font-weight: 700; padding: 8px 12px; border-radius: 8px; }
+        .fav-hedef button.sil { background: var(--ml-card); color: var(--ml-coral); border: 1px solid var(--ml-line); }
+        .fav-gecmis-baslik { font-size: 9px; color: var(--ml-muted); font-weight: 700; margin-bottom: 6px; }
+        .fav-gecmis { border-radius: 10px; overflow: hidden; background: var(--ml-bg); }
+        .fav-gecmis button { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 10px; border-bottom: 1px solid var(--ml-line); text-align: left; }
+        .fav-gecmis button:last-child { border-bottom: none; }
+        .fav-gecmis .t { font-size: 10.5px; font-weight: 600; }
+        .fav-gecmis .m { font-size: 9.5px; color: var(--ml-muted); }
+        .fav-gecmis .f { display: flex; align-items: center; gap: 6px; font-size: 11px; white-space: nowrap; }
+        .fav-gecmis .f .artti { color: var(--ml-coral); font-size: 9.5px; font-weight: 700; }
+        .fav-gecmis .f .azaldi { color: var(--ml-green); font-size: 9.5px; font-weight: 700; }
+        .fav-cikar { margin-top: 10px; color: var(--ml-coral); font-size: 11.5px; font-weight: 700; padding: 4px 0; }
         .ozet-kart { margin: 0 0 14px; border-radius: 18px; padding: 14px; background: var(--ml-card); box-shadow: var(--ml-golge); color: var(--ml-ink); }
         .ozet-ust { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
         .ozet-ay { font-size: 13px; font-weight: 750; }
@@ -2701,16 +3023,27 @@ function MarketListemUygulama() {
               </p>
             </div>
           </div>
-          {mod === "liste" && urunler.length > 0 && (
-            <div className="flex items-center">
-              <button onClick={siralaAZ} className="flex items-center gap-1 text-[11px] px-2 py-1.5 rounded-lg" style={{ color: GREEN, fontWeight: 650 }}>
-                <ArrowDownAZ size={13} /> A–Z
-              </button>
-              <button onClick={listeyiTemizle} className="text-[11px] px-2 py-1.5 rounded-lg" style={{ color: MUTED, fontWeight: 650 }}>
-                Temizle
-              </button>
-            </div>
-          )}
+          <div className="flex items-center">
+            {mod === "liste" && urunler.length > 0 && (
+              <>
+                <button onClick={siralaAZ} className="flex items-center gap-1 text-[11px] px-2 py-1.5 rounded-lg" style={{ color: GREEN, fontWeight: 650 }}>
+                  <ArrowDownAZ size={13} /> A–Z
+                </button>
+                <button onClick={listeyiTemizle} className="text-[11px] px-2 py-1.5 rounded-lg" style={{ color: MUTED, fontWeight: 650 }}>
+                  Temizle
+                </button>
+              </>
+            )}
+            {/* Yedek alt menüden çıktı: sağ üstteki simgeyle açılır */}
+            <button
+              onClick={() => { setMod(mod === "yedek" ? "liste" : "yedek"); try { window.scrollTo({ top: 0 }); } catch (e) {} }}
+              aria-label="Yedek"
+              className="w-[34px] h-[34px] rounded-[10px] flex items-center justify-center"
+              style={{ color: mod === "yedek" ? GREEN : MUTED, background: mod === "yedek" ? `${GREEN}1A` : "transparent" }}
+            >
+              <Upload size={19} strokeWidth={2} />
+            </button>
+          </div>
         </div>
 
         {!yuklendi && (
@@ -2743,11 +3076,11 @@ function MarketListemUygulama() {
         {/* Sayfa başlığı */}
         <div className="flex items-baseline justify-between mt-1.5 mb-2.5" style={{ marginLeft: 18, marginRight: 18 }}>
           <h2 className="text-[20px]" style={{ fontWeight: 780, letterSpacing: "-0.02em", color: INK }}>
-            {mod === "gecmis" ? "Geçmiş" : mod === "puan" ? "Kart puanı" : mod === "yedek" ? "Yedek" : "Alışveriş listesi"}
+            {mod === "gecmis" ? "Geçmiş" : mod === "puan" ? "Kart puanı" : mod === "yedek" ? "Yedek" : mod === "favori" ? "Favoriler" : "Alışveriş listesi"}
           </h2>
           <span className="text-[11px]" style={{ color: MUTED }}>
             {mod === "liste" && urunler.length > 0 ? `${aktifKategori || "Market"} · ${urunler.length} kalem · ${toplamAdet} ürün${urunler.some((x) => x.sepette) ? ` · ${urunler.filter((x) => x.sepette).length}/${urunler.length} sepette` : ""}`
-              : mod === "gecmis" && gecmisAlisverisler.length > 0 ? `${gecmisAlisverisler.length} alışveriş` : mod === "yedek" ? `Sürüm ${UYGULAMA_SURUMU}` : ""}
+              : mod === "gecmis" && gecmisAlisverisler.length > 0 ? `${gecmisAlisverisler.length} alışveriş` : mod === "yedek" ? `Sürüm ${UYGULAMA_SURUMU}` : mod === "favori" && favoriler.length > 0 ? `${favoriler.length} ürün` : ""}
           </span>
         </div>
 
@@ -3047,6 +3380,7 @@ function MarketListemUygulama() {
                 <div className="flex-1 min-w-0 pt-0.5" onClick={() => duzenle(u)} style={{ opacity: u.sepette ? 0.55 : 1, textDecoration: u.sepette ? "line-through" : "none", textDecorationColor: FAINT }}>
                   <div className="text-[12px] leading-snug flex flex-wrap items-center gap-1" style={{ fontWeight: 700, color: u.baskasiAdet > 0 ? PURPLE : INK, wordBreak: "break-word" }}>
                     <span>{u.ad}</span>
+                    {favYildiz(u.ad)}
                     {u.kacTane === 0 && (
                       <span className="text-[9px] px-1.5 py-0.5 rounded-full" style={{ background: `${CORAL}18`, color: CORAL, fontWeight: 700 }}>almadım, fiyat takibi</span>
                     )}
@@ -3258,7 +3592,7 @@ function MarketListemUygulama() {
                       {karsilastirmaAramaSonucu.map((sonuc, idx) => (
                         <div key={sonuc.ad + idx} style={{ borderBottom: idx !== karsilastirmaAramaSonucu.length - 1 ? `1px solid ${LINE}` : "none" }}>
                           <div className="px-4 pt-3 pb-1.5">
-                            <span className="text-[12.5px]" style={{ fontWeight: 800, color: INK }}>{sonuc.ad}</span>
+                            <span className="text-[12.5px]" style={{ fontWeight: 800, color: INK }}>{sonuc.ad}</span>{favYildiz(sonuc.ad)}
                             <span className="text-[10px] ml-1.5" style={{ color: MUTED }}>{sonuc.kayitlar.length} kayıt</span>
                           </div>
                           {sonuc.kayitlar.length >= 2 && <div className="px-3" dangerouslySetInnerHTML={{ __html: fiyatGrafigiSVG(sonuc.kayitlar) }} />}
@@ -3302,7 +3636,7 @@ function MarketListemUygulama() {
                           className="w-full flex items-center justify-between px-4 py-2.5"
                         >
                           <div className="min-w-0 flex-1 text-left">
-                            <div className="text-[12px] truncate" style={{ fontWeight: 700, color: INK }}>{k.ad}</div>
+                            <div className="text-[12px] flex items-center min-w-0" style={{ fontWeight: 700, color: INK }}><span className="truncate">{k.ad}</span>{favYildiz(k.ad)}</div>
                             <div className="text-[10px]" style={{ color: MUTED }}>
                               {paraFmt(k.onceki.birimFiyati)}₺{k.onceki.marketAdi ? ` (${k.onceki.marketAdi})` : ""} → {paraFmt(k.sonraki.birimFiyati)}₺{k.sonraki.marketAdi ? ` (${k.sonraki.marketAdi})` : ""} <span>/{k.birim === "gram" ? "kg" : "adet"}</span>
                             </div>
@@ -3648,6 +3982,33 @@ function MarketListemUygulama() {
           </div>
         )}
 
+        {mod === "favori" && (
+          <div className="mx-4 mb-4 fav-sayfa">
+            <div className="relative mb-2">
+              <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2" style={{ color: MUTED }} />
+              <input
+                type="search"
+                value={favArama}
+                onChange={(e) => setFavArama(e.target.value)}
+                placeholder="Ürün ara ve ★ ile favoriye ekle"
+                autoComplete="off"
+                className="w-full text-[13px] rounded-xl outline-none"
+                style={{ padding: "10px 34px 10px 34px", background: CARD, color: INK, boxShadow: GOLGE }}
+              />
+              {favArama && (
+                <button onClick={() => setFavArama("")} aria-label="Aramayı temizle" className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 flex items-center justify-center" style={{ color: MUTED }}>
+                  <X size={14} />
+                </button>
+              )}
+            </div>
+            <div
+              onClick={favTikla}
+              onKeyDown={favTus}
+              dangerouslySetInnerHTML={{ __html: favSayfaHTML({ favoriler, arsiv: gecmisAlisverisler, urunler, kayitlar: Object.values(tumUrunKayitlari), arama: favArama, sirala: favSirala, grupla: favGrupla, acikKey: favAcik }) }}
+            />
+          </div>
+        )}
+
         {mod === "puan" && (
           <div className="mx-4">
             {/* Bu ayki gerçek alışverişlere göre sonuç */}
@@ -3950,8 +4311,8 @@ function MarketListemUygulama() {
             { k: "liste", ad: "Liste", I: List, sayi: urunler.length },
             { k: "gecmis", ad: "Geçmiş", I: History },
             null,
+            { k: "favori", ad: "Favoriler", I: Star },
             { k: "puan", ad: "Puan", I: CreditCard },
-            { k: "yedek", ad: "Yedek", I: Upload },
           ].map((n) => n === null ? (
             <button
               key="ekle"
@@ -4035,7 +4396,18 @@ function MarketListemUygulama() {
               placeholder="Ürün adı"
               enterKeyHint="next"
               className="ml-input"
+              style={{ paddingRight: 40 }}
             />
+            <button
+              type="button"
+              onClick={() => favToggle(ad)}
+              aria-label={ad.trim() && favMi(ad) ? "Favorilerden çıkar" : "Favoriye ekle"}
+              title={ad.trim() && favMi(ad) ? "Favorilerden çıkar" : "Favoriye ekle"}
+              className="absolute right-1.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg flex items-center justify-center"
+              style={{ color: ad.trim() && favMi(ad) ? FAV_SARI : MUTED, opacity: ad.trim() ? 1 : 0.35 }}
+            >
+              <Star size={20} fill={ad.trim() && favMi(ad) ? "currentColor" : "none"} strokeWidth={2} />
+            </button>
             {oneriGoster && oneriler.length > 0 && (
               <div className="absolute left-0 right-0 mt-1 rounded-xl overflow-hidden z-10" style={{ background: CARD, boxShadow: "0 8px 20px -6px rgba(22,36,28,0.25)" }}>
                 {oneriler.map((n, i) => {
