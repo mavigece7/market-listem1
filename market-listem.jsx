@@ -102,6 +102,11 @@ const urunMarketi = (u, a) => (u.marketAdi || "").trim() || arsivMarketi(a);
 const FAV_YILDIZ = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg>';
 const FAV_YILDIZ_DOLU = FAV_YILDIZ.replace('fill="none"', 'fill="currentColor"');
 const FAV_SARI = "#E8A317";
+function marketAdlariOnar(liste) {
+  const gor = new Set(), out = [];
+  (Array.isArray(liste) ? liste : []).forEach((m) => { const ad = String(m || "").trim().replace(/\s+/g, " "); const k = ad.toLocaleLowerCase("tr"); if (ad && !gor.has(k)) { gor.add(k); out.push(ad); } });
+  return out;
+}
 const favAnahtar = (ad) => String(ad || "").trim().toLocaleLowerCase("tr");
 function favoriOnar(liste) {
   const gor = new Set(), out = [];
@@ -541,7 +546,7 @@ function marketNormalBilgi(ad) {
   return { normal: n, sikisik, sirali: n.split(" ").sort().join(" "), koksuz: sikisik.replace(/\d+$/, ""), rakamlar: (n.match(/\d+(\.\d+)?/g) || []).join("|") };
 }
 // Her farklı market adı için özet: kaç alışverişte geçti, toplam harcama, son tarih
-function marketIstatistik(arsiv, urunler) {
+function marketIstatistik(arsiv, urunler, elleAdlar) {
   const harita = new Map();
   const al = (ad) => {
     const key = ad.trim().toLocaleLowerCase("tr");
@@ -564,6 +569,7 @@ function marketIstatistik(arsiv, urunler) {
     buAlisveris.forEach((v) => { v.adet += 1; if (t >= v.sonT) { v.sonT = t; } });
   });
   urunler.forEach((u) => { if ((u.marketAdi || "").trim()) al(u.marketAdi).listede += 1; });
+  (elleAdlar || []).forEach((m) => { if ((m || "").trim()) al(m).elle = true; }); // Adlar ekranında elle eklenenler
   // Görünen ad: en çok kullanılan yazım
   return [...harita.values()];
 }
@@ -579,7 +585,7 @@ function marketlerBenzerMi(a, b) {
 }
 function marketBilgisi(v) {
   const p = [];
-  p.push(v.adet ? `${v.adet} alışveriş` : "sadece listede");
+  p.push(v.adet ? `${v.adet} alışveriş` : v.listede ? "sadece listede" : "elle eklendi, henüz alışveriş yok");
   if (v.toplam > 0) p.push(`${tlFmt(v.toplam)}₺`);
   if (v.sonT > 0) p.push(`son: ${tarihKisa(v.sonT)}`);
   if (v.listede) p.push(`listede ${v.listede}`);
@@ -603,7 +609,7 @@ function marketleriDegistir({ arsiv, urunler }, keys, yeniAdHam) {
 }
 function adBilgisi(v) {
   const p = [];
-  p.push(v.adet ? `${v.adet} kayıt` : "sadece öneri listesinde");
+  p.push(v.adet ? `${v.adet} kayıt` : "elle eklendi / sadece öneri listesinde");
   if (v.son) p.push(`${tlFmt(v.son.birimFiyati)}₺/${v.son.birim === "gram" ? "kg" : "adet"}`);
   if (v.marketler.size) p.push([...v.marketler].slice(0, 2).join(", ") + (v.marketler.size > 2 ? "…" : ""));
   return p.join(" · ");
@@ -646,11 +652,15 @@ function adlarEkraniHTML({ liste, gruplar, arama, secili, duzenlenen, tur = "uru
     <p class="ad-aciklama">${market
       ? `Aynı mağaza farklı yazıldıysa (ör. "Bim" / "BİM", "File" / "File Ayyıldız") market karşılaştırması ve harcama özeti bölünür. Birleştirdiğin adlar tüm alışverişlerde, alışveriş adlarındaki market kısmı dahil, tek ada dönüşür. Sonu rakamla biten adlar (ör. "Gimat Gross2") farklı şubeler olabilir; emin değilsen "Bunlar farklı" de.`
       : `Aynı ürün farklı yazıldıysa (ör. "Kayın Su 2x5L" / "kayın su 2x5lt") fiyat geçmişi bölünür. Burada birleştirdiğin adlar tüm geçmişte, listede ve önerilerde tek ada dönüşür.`}</p>
+    <div class="ad-ekle">
+      <input type="text" class="ad-ekle-input" placeholder="${market ? "Yeni market / mağaza adı ekle" : "Yeni ürün adı ekle"}" autocomplete="off" enterkeyhint="done" />
+      <button class="ad-ana" data-action="ad-ekle">+ Ekle</button>
+    </div>
     <p class="ad-baslik">Benzer görünenler ${gruplar.length ? `<span>${gruplar.length} grup</span>` : ""}</p>
     ${gruplar.length ? gruplar.map((g, gi) => grupKarti(g, gi, false)).join("") : `<div class="ad-bos">Birbirine benzeyen ${market ? "market adı" : "ad"} bulunamadı 👍<br><small>Gözden kaçan varsa aşağıdaki listeden seçerek birleştirebilirsin.</small></div>`}
 
     <p class="ad-baslik" style="margin-top:18px;">${market ? "Tüm market adları" : "Tüm ürün adları"} <span>${liste.length}</span></p>
-    <p class="ad-aciklama" style="margin-top:-4px;">Düzeltmek için ✏️'ye dokun. Birleştirmek istediklerini soldaki kutularla seç.</p>
+    <p class="ad-aciklama" style="margin-top:-4px;">Düzeltmek için ✏️'ye dokun. Birleştirmek istediklerini soldaki kutularla seç. Henüz hiç kullanılmamış adları 🗑️ ile silebilirsin.</p>
     ${seciliVeriler.length >= 2 ? `<p class="ad-baslik" style="margin-top:4px;">Seçtiklerin <span>${seciliVeriler.length}</span></p>${grupKarti(seciliVeriler, "s", true)}` : seciliVeriler.length === 1 ? `<div class="ad-ipucu">Birleştirmek için en az bir ad daha seç.</div>` : ""}
     <div class="ad-liste">
       ${filtreli.length ? filtreli.map((v) => duzenlenen === v.key ? `
@@ -663,6 +673,7 @@ function adlarEkraniHTML({ liste, gruplar, arama, secili, duzenlenen, tur = "uru
           <button class="ad-kutu ${seciliSet.has(v.key) ? "dolu" : ""}" data-action="ad-sec" data-key="${htmlKacis(v.key)}" aria-label="Seç" aria-pressed="${seciliSet.has(v.key)}">${seciliSet.has(v.key) ? "✓" : ""}</button>
           <span class="ad-metin"><b>${htmlKacis(v.ad)}</b><small>${bilgi(v)}</small></span>
           <button class="ad-kalem" data-action="ad-duzenle-ac" data-key="${htmlKacis(v.key)}" aria-label="Adı düzelt">✏️</button>
+          ${!v.adet && !v.listede ? `<button class="ad-kalem" data-action="ad-sil" data-key="${htmlKacis(v.key)}" aria-label="Adı sil">🗑️</button>` : ""}
         </div>`).join("") : `<div class="ad-bos">“${htmlKacis(q)}” ile eşleşen ad yok.</div>`}
     </div>`;
 }
@@ -931,7 +942,7 @@ class HataSiniri extends React.Component {
   }
 }
 
-const UYGULAMA_SURUMU = "v33";
+const UYGULAMA_SURUMU = "v34";
 // Bir tanesinin (paket/adet) fiyatı
 function tekAdetFiyati(u) {
   if (!u) return 0;
@@ -1047,6 +1058,21 @@ function MarketListemUygulama() {
   const [adDuzenle, setAdDuzenle] = useState(null);
   const [adTur, setAdTur] = useState("urun"); // "urun" | "market"
   const [farkliAdlar, setFarkliAdlar] = useState([]);
+
+  /* ---- Adlar ekranında elle eklenen market / mağaza adları ---- */
+  const [marketAdlari, setMarketAdlari] = useState([]);
+  const marketAdOkundu = useRef(false);
+  useEffect(() => {
+    (async () => {
+      try { const r = await window.storage.get("market-market-adlari", false); setMarketAdlari(marketAdlariOnar(JSON.parse((r && r.value) || "[]"))); } catch (e) { /* yok */ }
+      marketAdOkundu.current = true;
+    })();
+  }, []);
+  useEffect(() => {
+    if (!marketAdOkundu.current) return;
+    const t = setTimeout(() => { try { window.storage.set("market-market-adlari", JSON.stringify(marketAdlari), false); } catch (e) { /* önemli değil */ } }, 400);
+    return () => clearTimeout(t);
+  }, [marketAdlari]);
 
   /* ---- Favoriler ---- */
   const [favoriler, setFavoriler] = useState([]);
@@ -1669,11 +1695,11 @@ function MarketListemUygulama() {
   }, [urunler, gecmisAlisverisler]);
 
   const tumMarketAdlari = useMemo(() => {
-    const set = new Set();
+    const set = new Set(marketAdlari);
     urunler.forEach((u) => { if (u.marketAdi) set.add(u.marketAdi); });
     gecmisAlisverisler.forEach((a) => a.urunler.forEach((u) => { if (u.marketAdi) set.add(u.marketAdi); }));
     return Array.from(set).sort((a, b) => a.localeCompare(b, "tr"));
-  }, [urunler, gecmisAlisverisler]);
+  }, [urunler, gecmisAlisverisler, marketAdlari]);
 
   const gecmisKimIcinler = useMemo(() => {
     const m = new Map();
@@ -1960,6 +1986,10 @@ function MarketListemUygulama() {
     if (adTur === "market") {
       const r = marketleriDegistir({ arsiv: gecmisAlisverisler, urunler }, keys, yeniAd);
       setGecmisAlisverisler(r.arsiv); setUrunler(r.urunler);
+      { // elle eklenen market adları da yeni ada geçer
+        const ks = new Set(keys);
+        setMarketAdlari((prev) => (prev.some((m) => ks.has(m.trim().toLocaleLowerCase("tr"))) ? marketAdlariOnar([...prev.filter((m) => !ks.has(m.trim().toLocaleLowerCase("tr"))), yeniAd]) : prev));
+      }
       const set = new Set(keys);
       setAdSecili((x) => x.filter((k) => !set.has(k)));
       setAdDuzenle(null);
@@ -2071,6 +2101,29 @@ function MarketListemUygulama() {
       setAdSecili((x) => (x.includes(k) ? x.filter((y) => y !== k) : [...x, k]));
     } else if (eylem === "ad-secim-temizle") setAdSecili([]);
     else if (eylem === "ad-tur") { setAdTur(t.dataset.tur); setAdSecili([]); setAdDuzenle(null); setAdArama(""); }
+    else if (eylem === "ad-ekle") {
+      const kutu = t.closest(".ad-ekle"), inp = kutu && kutu.querySelector(".ad-ekle-input");
+      const ad = (inp ? inp.value : "").trim().replace(/\s+/g, " ");
+      if (!ad) { toastGoster("Önce eklenecek adı yaz"); if (inp) inp.focus(); return; }
+      const k = ad.toLocaleLowerCase("tr");
+      const market = adTur === "market";
+      const mevcut = market ? marketIstatistik(gecmisAlisverisler, urunler, marketAdlari) : urunAdiIstatistik(gecmisAlisverisler, urunler, urunGecmisi);
+      const ayni = mevcut.find((v) => v.key === k);
+      if (ayni) { toastGoster(`“${ayni.ad}” zaten listede var`); return; }
+      if (market) setMarketAdlari((p) => marketAdlariOnar([...p, ad]));
+      else setUrunGecmisi((p) => [ad, ...p]);
+      if (inp) inp.value = "";
+      setAdArama("");
+      toastGoster(`✓ “${ad}” ${market ? "market adlarına" : "ürün adlarına"} eklendi`);
+      setTimeout(() => { const i = document.querySelector(".ad-ekle-input"); if (i) i.focus(); }, 30);
+    }
+    else if (eylem === "ad-sil") {
+      const k = t.dataset.key;
+      if (adTur === "market") setMarketAdlari((p) => p.filter((m) => m.trim().toLocaleLowerCase("tr") !== k));
+      else setUrunGecmisi((p) => p.filter((n) => n.trim().toLocaleLowerCase("tr") !== k));
+      setAdSecili((x) => x.filter((y) => y !== k));
+      toastGoster("Ad silindi");
+    }
     else if (eylem === "ad-duzenle-ac") setAdDuzenle(t.dataset.key);
     else if (eylem === "ad-duzenle-iptal") setAdDuzenle(null);
     else if (eylem === "ad-duzenle-kaydet") {
@@ -2613,10 +2666,10 @@ function MarketListemUygulama() {
   // Yedek metni sadece yedek paneli açıkken hazırlanır. (Eskiden her dokunuşta tüm geçmiş yeniden
   // metne çevriliyordu; büyük bir geçmişte bu, mobilde her tuşa basışta takılmaya yol açıyordu.)
   const yedekJson = useMemo(
-    () => (yedekAcik ? JSON.stringify({ urunler, urunGecmisi, gecmisAlisverisler, kartKampanyalari, kuralTipleri, favoriler }) : ""),
-    [yedekAcik, urunler, urunGecmisi, gecmisAlisverisler, kartKampanyalari, kuralTipleri, favoriler]
+    () => (yedekAcik ? JSON.stringify({ urunler, urunGecmisi, gecmisAlisverisler, kartKampanyalari, kuralTipleri, favoriler, marketAdlari }) : ""),
+    [yedekAcik, urunler, urunGecmisi, gecmisAlisverisler, kartKampanyalari, kuralTipleri, favoriler, marketAdlari]
   );
-  const yedekMetniOlustur = () => yedekJson || JSON.stringify({ urunler, urunGecmisi, gecmisAlisverisler, kartKampanyalari, kuralTipleri, favoriler });
+  const yedekMetniOlustur = () => yedekJson || JSON.stringify({ urunler, urunGecmisi, gecmisAlisverisler, kartKampanyalari, kuralTipleri, favoriler, marketAdlari });
 
   const yedekTextareaRef = useRef(null);
 
@@ -2742,6 +2795,7 @@ function MarketListemUygulama() {
       if (Array.isArray(obj.kartKampanyalari)) setKartKampanyalari(kampanyaOnar(obj.kartKampanyalari));
       if (kuralTipiOnar(obj.kuralTipleri)) setKuralTipleri(kuralTipiOnar(obj.kuralTipleri));
       if (Array.isArray(obj.favoriler)) setFavoriler(favoriOnar(obj.favoriler));
+      if (Array.isArray(obj.marketAdlari)) setMarketAdlari(marketAdlariOnar(obj.marketAdlari));
       formuTemizle();
       setArsivDraft(null);
       // Yedekten dönüldüyse, okunamadığı için kilitlenen kısımlar artık bu yedekle kaydedilebilir
@@ -2796,7 +2850,7 @@ function MarketListemUygulama() {
   // Ürün adları ekranı (sadece o sekme açıkken hesaplanır)
   const adlarHTML = mod === "gecmis" && gecmisSekme === "adlar" ? (() => {
     const market = adTur === "market";
-    const liste = market ? marketIstatistik(gecmisAlisverisler, urunler) : urunAdiIstatistik(gecmisAlisverisler, urunler, urunGecmisi);
+    const liste = market ? marketIstatistik(gecmisAlisverisler, urunler, marketAdlari) : urunAdiIstatistik(gecmisAlisverisler, urunler, urunGecmisi);
     // "Bunlar farklı" listesi: market grupları "m:" önekiyle tutulur
     const farkli = farkliAdlar.filter((x) => (market ? x.startsWith("m:") : !x.startsWith("m:"))).map((x) => (market ? x.slice(2) : x));
     return adlarEkraniHTML({ liste, gruplar: benzerAdGruplari(liste, farkli, market ? marketlerBenzerMi : adlarBenzerMi), arama: adArama, secili: adSecili, duzenlenen: adDuzenle, tur: adTur });
@@ -2976,6 +3030,9 @@ function MarketListemUygulama() {
         .ad-bos{ text-align:center; padding:18px 14px; font-size:12.5px; color:var(--ml-muted); background:var(--ml-card); border-radius:16px; box-shadow:var(--ml-golge); margin-bottom:10px; }
         .ad-bos small{ font-size:11px; }
         .ad-ipucu{ font-size:11.5px; color:var(--ml-muted); margin:0 2px 8px; }
+        .ad-ekle{ display:flex; gap:6px; margin:0 0 16px; }
+        .ad-ekle-input{ flex:1; min-width:0; padding:9px 11px; border-radius:10px; border:1px solid var(--ml-line); background:var(--ml-card); color:var(--ml-ink); font-size:13px; outline:none; }
+        .ad-ekle .ad-ana{ flex-shrink:0; padding:0 14px; border-radius:10px; font-size:12px; font-weight:750; }
   .cubuk.artis i{ background:rgba(240,96,63,0.18); }
         .cubuk.secili.artis i{ background:var(--ml-coral); }
         .fo-grafik{ height:100px; padding-top:14px; }
@@ -3553,6 +3610,12 @@ function MarketListemUygulama() {
                     }
                   }}
                   onKeyDown={(e) => {
+                    if (e.key === "Enter" && e.target.classList && e.target.classList.contains("ad-ekle-input")) {
+                      e.preventDefault();
+                      const b = e.target.closest(".ad-ekle") && e.target.closest(".ad-ekle").querySelector('[data-action="ad-ekle"]');
+                      if (b) b.click();
+                      return;
+                    }
                     if (e.key === "Enter" && e.target.classList && e.target.classList.contains("ad-yeni")) {
                       e.preventDefault();
                       const b = e.target.closest(".ad-satir") && e.target.closest(".ad-satir").querySelector('[data-action="ad-duzenle-kaydet"]');
